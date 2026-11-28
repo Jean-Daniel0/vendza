@@ -1,3 +1,4 @@
+import { WalletCard } from './WalletCard';
 import React, { useState, useEffect } from 'react';
 import { commissionPercent } from '../lib/commission';
 import { 
@@ -1065,75 +1066,17 @@ export const VendorDashboard: React.FC<VendorDashboardProps> = ({
             </button>
           </div>
 
-          {/* Portefeuille de Sequestre Block */}
-          <div className="bg-gradient-to-br from-indigo-50 via-white to-blue-50/50 border border-indigo-100 rounded-3xl p-6 shadow-sm space-y-4 mb-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <h3 className="font-serif text-lg font-black text-slate-800 tracking-tight flex items-center gap-2">
-                  <span className="p-1.5 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-100">
-                    <DollarSign size={16} />
-                  </span>
-                  Portefeuille Séquestre Vendza
-                </h3>
-                <p className="text-xs text-slate-500 leading-relaxed max-w-xl font-sans">
-                  Suivez vos soldes de ventes en temps réel. Les fonds payés par les acheteurs restent en séquestre sécurisé et sont libérés automatiquement sur votre solde disponible 24 heures après la livraison scannée.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {/* Card available */}
-              <div className="bg-white border border-emerald-100 rounded-2xl p-4 flex flex-col justify-between shadow-xs hover:border-emerald-200 transition duration-150">
-                <div className="space-y-2">
-                  <span className="text-[10px] font-black tracking-widest text-emerald-600 uppercase block"><EIcon name="Wallet" /> Disponible</span>
-                  <div className="text-xl font-mono font-black text-emerald-700 leading-none">
-                    {wallet.available_balance.toLocaleString('fr-FR')} HTG
-                  </div>
-                  <div className="text-[10px] text-[#0d9488] font-bold mt-1 inline-flex items-center gap-1">
-                    <EIcon name="Calendar" /> Versement le {prochainSamedi()}
-                  </div>
-                </div>
-                <button 
-                  onClick={() => {
-                    if (wallet.available_balance <= 0) {
-                      showToast("[[AlertTriangle]] Votre solde disponible est de 0 Gdes.");
-                      return;
-                    }
-                    alert(`Votre demande de versement de ${wallet.available_balance.toLocaleString()} Gdes via MonCash / Compte Bancaire a bien été transmise à la direction de Vendza. Versement prévu ce samedi : ${prochainSamedi()}`);
-                  }}
-                  className="mt-4 w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10.5px] font-bold transition uppercase tracking-wider cursor-pointer shadow-xs active:scale-95 duration-100"
-                >
-                  Demander un virement
-                </button>
-              </div>
-
-              {/* Card pending */}
-              <div className="bg-white border border-amber-100 rounded-2xl p-4 flex flex-col justify-between shadow-xs hover:border-amber-200 transition duration-150">
-                <div className="space-y-2">
-                  <span className="text-[10px] font-black tracking-widest text-amber-600 uppercase block"><EIcon name="Lock" /> En attente QR</span>
-                  <div className="text-xl font-mono font-black text-amber-700 leading-none">
-                    {wallet.pending_balance.toLocaleString('fr-FR')} HTG
-                  </div>
-                </div>
-                <div className="mt-4 text-[10px] text-slate-500 leading-normal font-sans italic bg-amber-50/50 p-2.5 rounded-xl border border-dashed border-amber-100">
-                  Libéré après scan du QR par le client
-                </div>
-              </div>
-
-              {/* Card total */}
-              <div className="bg-white border border-indigo-100 rounded-2xl p-4 flex flex-col justify-between shadow-xs hover:border-indigo-200 transition duration-150">
-                <div className="space-y-2">
-                  <span className="text-[10px] font-black tracking-widest text-indigo-600 uppercase block"><EIcon name="BarChart3" /> Total gagné</span>
-                  <div className="text-xl font-mono font-black text-indigo-700 leading-none">
-                    {wallet.total_earned.toLocaleString('fr-FR')} HTG
-                  </div>
-                </div>
-                <div className="mt-4 text-[10px] text-slate-500 leading-normal font-sans bg-indigo-50/50 p-2.5 rounded-xl border border-dashed border-indigo-100">
-                  Volume total d'affaires honorées et en cours sur Vendza.
-                </div>
-              </div>
-            </div>
-          </div>
+          <WalletCard
+            wallet={wallet}
+            nextPayoutLabel={prochainSamedi()}
+            onRequestPayout={() => {
+              if (wallet.available_balance <= 0) {
+                showToast("[[AlertTriangle]] Votre solde disponible est de 0 Gdes.");
+                return;
+              }
+              alert(`Votre demande de versement de ${wallet.available_balance.toLocaleString()} Gdes via MonCash / Compte Bancaire a bien été transmise à la direction de Vendza. Versement prévu ce samedi : ${prochainSamedi()}`);
+            }}
+          />
 
           {/* Model Stats Blocks */}
           <div className="stats-grid">
