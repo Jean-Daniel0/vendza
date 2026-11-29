@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import OneSignal from 'react-onesignal';
-import { Volume2, BellRing, ChevronRight, FileText, KeyRound, LogOut, Mail, ShieldCheck, Store, CreditCard, User2, HelpCircle } from 'lucide-react';
+import { MapPin, Volume2, BellRing, ChevronRight, FileText, KeyRound, LogOut, Mail, ShieldCheck, Store, CreditCard, User2, HelpCircle } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
 import { UserProfile } from '../types';
+import { useGeo } from '../lib/useGeo';
 import { isSoundEnabled, setSoundEnabled, previewNotifSound } from '../lib/notifSound';
 import { PREF_COLUMNS, PROFILE_FIELD, PrefKey, PushState, hasPasswordLogin, pushState, readPrefs, validatePasswordChange } from '../lib/accountSettings';
 
@@ -38,6 +39,7 @@ const LinkRow: React.FC<{ icon: React.ReactNode; label: string; onClick: () => v
 );
 
 export const SettingsView: React.FC<Props> = ({ user, onNavigate, onEditProfile, onPrefsChanged, onLogout }) => {
+  const { geo, busy: geoBusy, error: geoError, allow: allowGeo, clear: clearGeo } = useGeo();
   const [prefs, setPrefs] = useState<Record<PrefKey, boolean> | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState<PrefKey | null>(null);
@@ -174,6 +176,24 @@ export const SettingsView: React.FC<Props> = ({ user, onNavigate, onEditProfile,
         )}
         {push === 'denied' && <p className="text-xs text-amber-700">Bloquées dans votre navigateur. Pour les recevoir, autorisez les notifications pour Vendza dans les réglages du site, puis rechargez la page.</p>}
         {push === 'unsupported' && <p className="text-xs text-slate-500">Ce navigateur ne permet pas les notifications.</p>}
+      </Section>
+
+      <Section icon={<MapPin size={16} />} title="Localisation" hint="Pour voir d’abord les produits près de vous">
+        {user.departement ? (
+          <p className="text-xs text-slate-600">Votre région vient de votre profil : <b>{user.departement}{user.commune ? ` · ${user.commune}` : ''}</b>. Modifiez-la dans « Mon compte ».</p>
+        ) : (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-700">Utiliser ma position approximative</p>
+                <p className="text-[11px] text-slate-400">{geo?.state === 'granted' ? `Actuellement : ${geo.departement}${geo.commune ? ` · ${geo.commune}` : ''}` : 'Désactivée'}</p>
+              </div>
+              <Switch checked={geo?.state === 'granted'} disabled={geoBusy} label="Localisation approximative" onChange={v => (v ? allowGeo() : clearGeo())} />
+            </div>
+            {geoError && <p role="alert" className="text-[11px] font-semibold text-red-600">{geoError}</p>}
+            <p className="text-[11px] leading-snug text-slate-400">Seuls le département et la commune sont gardés, sur cet appareil. Votre position exacte n’est jamais envoyée.</p>
+          </div>
+        )}
       </Section>
 
       <Section icon={<Volume2 size={16} />} title="Son Vendza" hint="Sur cet appareil">

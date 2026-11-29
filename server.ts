@@ -22,6 +22,7 @@ import { registerAdminRoutes } from './server/adminRoutes';
 import { registerFounderAdminRoutes } from './server/founderAdmin';
 import { registerReferralRoutes } from './server/referralRoutes';
 import { registerVendorInsightsRoutes } from './server/vendorInsights';
+import { registerProductViewRoutes } from './server/productViews';
 import { creditReferralForOrder, reverseReferralForOrder, sweepReferralEarnings } from './server/referral';
 import { registerUnsubscribeRoutes } from './server/unsubscribe';
 import { runNewToday, runPopular, runVendorSummary, runDeliveryReminder, notifyDeliveredPush, notifyPayoutPush, notifyRefundPush, notifyReviewPush, allowedFor } from './server/notifyPlus';
@@ -3159,6 +3160,7 @@ async function referralCommissionFor(order: any): Promise<number> {
 }
 const referralDeps = () => ({ db: supabase!, commissionFor: referralCommissionFor });
 const fireReferralCredit = (orderId: string) => { (async () => { try { const { data: o } = await supabase!.from('orders').select('*').eq('id', orderId).maybeSingle(); if (o) await creditReferralForOrder(referralDeps(), o); } catch (e: any) { console.warn('[Parrainage] gain non enregistré :', e?.message); } })(); };
+if (supabase) registerProductViewRoutes(app, { supabase, getAuthedUser });
 if (supabase) registerVendorInsightsRoutes(app, { supabase, getAuthedUser });
 if (supabase) registerReferralRoutes(app, { supabase, getAuthedUser, guard: adminGuard, commissionFor: referralCommissionFor });
 if (supabase) registerUnsubscribeRoutes(app, { supabase, secret: unsubscribeSecret });

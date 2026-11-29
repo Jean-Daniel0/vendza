@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Package, ShoppingBag, Wallet, Star, Users, TrendingUp, TrendingDown, MapPin, ShoppingCart, Info } from 'lucide-react';
+import { Package, ShoppingBag, Wallet, Star, Users, TrendingUp, TrendingDown, MapPin, ShoppingCart, Info, Eye, Percent } from 'lucide-react';
 import { apiFetchAuthed } from '../lib/api';
-import { last7Days, monthCompare, productStats, regionStats, preferenceStats, type StatOrder, type StatProduct, type NetFn } from '../lib/dashboardStats';
+import { last7Days, monthCompare, productStats, regionStats, preferenceStats, paidOrdersSince, conversionRate, type StatOrder, type StatProduct, type NetFn } from '../lib/dashboardStats';
 
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const fr = (n: number) => Math.round(n).toLocaleString('fr-FR');
@@ -23,6 +23,14 @@ export const VendorInsights: React.FC<Props> = ({ orders, products, vendorId, ne
     return () => { live = false; };
   }, [vendorId]);
 
+  type Views = { total: number; by_product: Array<{ product_id: string; views: number }>; by_departement: Array<{ departement: string; views: number }>; unavailable?: boolean };
+  const [views, setViews] = useState<Views | null>(null);
+  useEffect(() => {
+    let live = true;
+    apiFetchAuthed('/api/vendor/views?days=30').then(async r => { if (r.ok) { const j = await r.json(); if (live && !j.unavailable) setViews(j); } }).catch(() => {});
+    return () => { live = false; };
+  }, [vendorId]);
+
   const now = useMemo(() => new Date(), []);
   const week = useMemo(() => last7Days(orders, netOf, now), [orders, netOf, now]);
   const month = useMemo(() => monthCompare(orders, netOf, now), [orders, netOf, now]);
@@ -31,12 +39,15 @@ export const VendorInsights: React.FC<Props> = ({ orders, products, vendorId, ne
   const prefs = useMemo(() => preferenceStats(orders, vendorId), [orders, vendorId]);
 
   const trend = month.diffPercent;
+  const paid30 = useMemo(() => paidOrdersSince(orders, 30, now), [orders, now]);
+  const conv = views ? conversionRate(paid30, views.total) : null;
+  const viewsByProduct = useMemo(() => new Map((views?.by_product || []).map(v => [v.product_id, v.views])), [views]);
   return (
     <div className="mb-6 grid gap-4 lg:grid-cols-3" data-testid="vendor-insights">
       <div className="space-y-4 lg:col-span-2">
         {/* Chiffres clés : 2 colonnes sur téléphone, 3 sur ordinateur */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-          <div className="col-span-2 rounded-3xl bg-gradient-to-br from-[#0c1445] to-blue-700 p-4 text-white shadow-md shadow-indigo-950/10 sm:p-5 lg:col-span-1">
+          <div className="col-span-2 rounded-3xl bg-gradient-to-br from-[#0c1445] to-blue-700 p-4 text-white shadow-md shadow-indigo-950/10 sm:p-5">
             <div className="flex items-center justify-between"><Wallet size={18} className="text-blue-200" />
               {trend !== null && <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${trend >= 0 ? 'bg-emerald-400/20 text-emerald-200' : 'bg-rose-400/20 text-rose-200'}`}>{trend >= 0 ? '+' : ''}{trend} % vs {MONTHS[month.prevMonthIndex]}</span>}
             </div>
@@ -48,15 +59,17 @@ export const VendorInsights: React.FC<Props> = ({ orders, products, vendorId, ne
           <Kpi icon={<Package size={16} />} tone="text-teal-600 bg-teal-50" label="Produits actifs" value={String(activeProducts)} />
           <Kpi icon={<Star size={16} />} tone="text-amber-600 bg-amber-50" label="Note moyenne" value={rating.average === null ? '—' : String(rating.average).replace('.', ',')} sub={rating.count ? `${rating.count} avis` : 'Aucun avis'} />
           <Kpi icon={<Users size={16} />} tone="text-indigo-600 bg-indigo-50" label={followers === 1 ? 'Abonné' : 'Abonnés'} value={String(followers)} />
-          <Kpi wide icon={<ShoppingCart size={16} />} tone="text-rose-600 bg-rose-50" label="Dans des paniers" value={interest ? String(interest.in_carts) : '—'} sub={interest ? (interest.in_carts === 1 ? 'client intéressé' : 'clients intéressés') : undefined} />
+          <Kpi icon={<ShoppingCart size={16} />} tone="text-rose-600 bg-rose-50" label="Dans des paniers" value={interest ? String(interest.in_carts) : '—'} sub={interest ? (interest.in_carts === 1 ? 'client intéressé' : 'clients intéressés') : undefined} />
+          <Kpi icon={<Eye size={16} />} tone="text-sky-600 bg-sky-50" label="Visites (30 jours)" value={views ? String(views.total) : '—'} sub={views ? 'Vues de vos produits' : 'Suivi en cours d’activation'} />
+          <Kpi wide icon={<Percent size={16} />} tone="text-violet-600 bg-violet-50" label="Visites → commandes" value={conv === null ? '—' : `${String(conv).replace('.', ',')} %`} sub={views && conv !== null ? `${paid30} commande${paid30 > 1 ? 's' : ''} pour ${views.total} visites` : 'Apparaît avec les premières visites'} />
         </div>
 
         <SalesChart week={week} month={month} feePercent={feePercent} />
       </div>
 
       <div className="space-y-4">
-        <ProductStats prod={prod} />
-        <Regions regions={regions} />
+        <ProductStats prod={prod} viewsByProduct={viewsByProduct} />
+        <Regions regions={regions} visitors={views?.by_departement || []} />
       </div>
 
       <Preferences prefs={prefs} className="lg:col-span-3" />
@@ -144,7 +157,7 @@ const SalesChart: React.FC<{ week: ReturnType<typeof last7Days>; month: ReturnTy
 };
 
 // ---------- Statistique produits ----------
-const ProductStats: React.FC<{ prod: ReturnType<typeof productStats> }> = ({ prod }) => {
+const ProductStats: React.FC<{ prod: ReturnType<typeof productStats>; viewsByProduct: Map<string, number> }> = ({ prod, viewsByProduct }) => {
   const cats = prod.categories.slice(0, 4);
   const rest = prod.categories.slice(4).reduce((s, c) => s + c.share, 0);
   const slices = [...cats.map(c => ({ label: c.category, share: c.share, units: c.units })), ...(rest > 0 ? [{ label: 'Autres', share: rest, units: prod.categories.slice(4).reduce((s, c) => s + c.units, 0) }] : [])];
@@ -166,7 +179,7 @@ const ProductStats: React.FC<{ prod: ReturnType<typeof productStats> }> = ({ pro
         </div>
         <p className="mt-4 text-[10px] font-bold uppercase tracking-widest text-slate-400">Les plus vendus</p>
         <ul className="mt-1 divide-y divide-slate-100">
-          {prod.products.slice(0, 5).map(p => <li key={p.id} className="flex items-center justify-between gap-3 py-2 text-xs"><span className="min-w-0 truncate font-semibold text-slate-700">{p.name}</span><span className="shrink-0 text-right text-slate-500"><b className="text-slate-800">{p.units}</b> · {fr(p.revenue)} HTG</span></li>)}
+          {prod.products.slice(0, 5).map(p => <li key={p.id} className="flex items-center justify-between gap-3 py-2 text-xs"><span className="min-w-0 truncate font-semibold text-slate-700">{p.name}</span><span className="shrink-0 text-right text-slate-500"><b className="text-slate-800">{p.units}</b> · {fr(p.revenue)} HTG{viewsByProduct.has(p.id) ? ` · ${viewsByProduct.get(p.id)} vue${(viewsByProduct.get(p.id) || 0) > 1 ? 's' : ''}` : ''}</span></li>)}
         </ul>
       </>)}
     </div>
@@ -174,7 +187,7 @@ const ProductStats: React.FC<{ prod: ReturnType<typeof productStats> }> = ({ pro
 };
 
 // ---------- Où sont les clients ----------
-const Regions: React.FC<{ regions: ReturnType<typeof regionStats> }> = ({ regions }) => (
+const Regions: React.FC<{ regions: ReturnType<typeof regionStats>; visitors: Array<{ departement: string; views: number }> }> = ({ regions, visitors }) => (
   <div className={card} data-testid="regions">
     <p className="flex items-center gap-1.5 text-sm font-black text-[#0c1445]"><MapPin size={14} className="text-teal-600" /> Où sont vos clients</p>
     <p className="text-[11px] text-slate-500">Lieu de livraison indiqué à la commande</p>
@@ -189,6 +202,14 @@ const Regions: React.FC<{ regions: ReturnType<typeof regionStats> }> = ({ region
       </ul>
       {regions.communes.length > 0 && <p className="mt-3 text-[11px] text-slate-500">Communes les plus actives : {regions.communes.slice(0, 3).map(c => `${c.commune} (${c.orders})`).join(', ')}</p>}
     </>)}
+    {visitors.length > 0 && (
+      <div className="mt-4 border-t border-slate-100 pt-3" data-testid="visitors">
+        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">D’où viennent vos visiteurs (30 jours)</p>
+        <ul className="mt-1.5 space-y-1 text-xs">
+          {visitors.slice(0, 5).map(v => <li key={v.departement || 'inconnu'} className="flex items-center justify-between"><span className="text-slate-600">{v.departement || 'Région non communiquée'}</span><b className="text-slate-800">{v.views}</b></li>)}
+        </ul>
+      </div>
+    )}
   </div>
 );
 

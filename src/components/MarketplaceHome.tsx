@@ -1,3 +1,5 @@
+import { useGeo } from '../lib/useGeo';
+import { viewerRegion, shouldAskGeo, productRegionRank } from '../lib/geo';
 import React, { useState, useEffect } from 'react';
 import { Search, MapPin, Sparkles, Flame, Clock, Plus, Star, Store, X } from 'lucide-react';
 import { Product, UserProfile, Review } from '../types';
@@ -36,6 +38,8 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
   const [selectedDept, setSelectedDept] = useState<string>('');
   const [selectedCommune, setSelectedCommune] = useState<string>('');
   const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
+  const { geo, busy: geoBusy, error: geoError, allow: allowGeo, decline: declineGeo, clear: clearGeo } = useGeo();
+  const viewer = viewerRegion(user, geo);
   
   const categories = [
     { value: 'Tout', label: '[[ShoppingBag]] Tout' },
@@ -124,6 +128,11 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
 
   // Sort products dynamically by referencing/SEO tiers (Pro National > Pro Local > Gratuit) and image verification status
   filteredProducts.sort((a, b) => {
+    // Les produits de la région du visiteur (profil ou position acceptée) passent en premier, sauf si un filtre de lieu est déjà choisi
+    if (viewer && !selectedDept && !selectedCommune) {
+      const ra = productRegionRank(a, viewer), rb = productRegionRank(b, viewer);
+      if (ra !== rb) return rb - ra;
+    }
     const getProductTier = (p: Product) => {
       const rawPlan = String(p.vendeurPlan || '').toLowerCase().replace(/_/g, ' ').trim();
       
@@ -186,6 +195,28 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Localisation avec consentement : proposée seulement si la région n'est pas déjà connue */}
+      {shouldAskGeo(user, geo) && (
+        <section className="flex items-start gap-3 rounded-2xl border border-teal-100 bg-teal-50/60 p-3.5" aria-label="Localisation">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white"><MapPin size={16} /></span>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-extrabold text-slate-800">Voir d’abord les produits près de chez vous ?</p>
+            <p className="mt-0.5 text-[11px] leading-snug text-slate-500">Avec votre accord, Vendza estime votre département et votre commune. Votre position exacte n’est ni envoyée ni gardée. Vous pouvez la retirer à tout moment dans Paramètres.</p>
+            {geoError && <p role="alert" className="mt-1 text-[11px] font-semibold text-red-600">{geoError}</p>}
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" onClick={allowGeo} disabled={geoBusy} className="rounded-xl bg-teal-600 px-3.5 py-1.5 text-[11px] font-bold text-white disabled:opacity-60 cursor-pointer">{geoBusy ? 'Un instant…' : 'Autoriser'}</button>
+              <button type="button" onClick={declineGeo} className="rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-[11px] font-bold text-slate-600 cursor-pointer">Pas maintenant</button>
+            </div>
+          </div>
+        </section>
+      )}
+      {!user?.departement && geo?.state === 'granted' && (
+        <p className="flex items-center gap-2 text-[11px] font-semibold text-slate-500">
+          <MapPin size={13} className="text-teal-600" /> Produits proches de vous d’abord : {geo.departement}{geo.commune ? ` · ${geo.commune}` : ''}
+          <button type="button" onClick={clearGeo} aria-label="Retirer ma localisation" className="ml-1 rounded-full p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"><X size={12} /></button>
+        </p>
+      )}
+
       {/* Category selector row */}
       <section className="flex items-center gap-1.5 overflow-x-auto py-1 scrollbar-none border-b border-[#e2e8f0] -mx-4 px-4 bg-white sticky top-[66px] z-20">
         {categories.map(cat => (

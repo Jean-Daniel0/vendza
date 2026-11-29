@@ -11,6 +11,8 @@ import { LogoLoader } from './components/LogoLoader';
 import { usePushStatus } from './lib/pushStatus';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
+import { trackProductView } from './lib/viewTracker';
+import { viewerRegion, readGeo } from './lib/geo';
 import { ReferralView } from './components/ReferralView';
 import { SettingsView } from './components/SettingsView';
 import { playNotifSound, isFreshIncoming } from './lib/notifSound';
@@ -2069,6 +2071,14 @@ export default function App() {
 
   // Tarifs de livraison saisis par les vendeurs du panier
   const [vendorShipping, setVendorShipping] = useState<Record<string, ShippingConfig & { shop_name?: string }>>({});
+  // Comptage anonyme des visites de produit (une fois par jour et par appareil) ; seul le département est envoyé, et seulement s'il est connu
+  useEffect(() => {
+    if (currentView !== 'detail' || !selectedProduct?.id) return;
+    let dep = '';
+    try { dep = viewerRegion(currentUser, readGeo(localStorage))?.departement || ''; } catch { /* sans région */ }
+    trackProductView(String(selectedProduct.id), dep);
+  }, [currentView, selectedProduct?.id]);
+
   const cartVendorKey = Array.from(new Set<string>(cart.map(i => String(i.product.vendeurId)))).filter(v => UUID_RE.test(v)).sort().join('|');
   useEffect(() => {
     if (!cartVendorKey || !isSupabaseConfigured || !supabase) return;

@@ -237,6 +237,15 @@ export const PrivacyPage: React.FC<PrivacyPageProps> = ({ onBack }) => {
               <li><strong>Obligations légales :</strong> répondre aux exigences réglementaires et de coopération légale avec les autorités nationales haïtiennes compétentes si besoin.</li>
             </ul>
           </div>
+
+          <div className="space-y-2.5 pt-2">
+            <p className="font-bold text-slate-800">Localisation approximative et statistiques de visite</p>
+            <ul className="list-disc pl-5 space-y-1.5 text-slate-500">
+              <li><strong>Localisation (avec votre accord) :</strong> si vous cliquez sur « Autoriser », votre navigateur vous demande la permission de connaître votre position. Vendza la convertit sur votre appareil en un département et une commune proches, puis l'oublie. Votre position exacte n'est ni envoyée à nos serveurs ni conservée. Le département et la commune restent sur votre appareil, pour vous montrer d'abord les produits proches de vous. Vous pouvez les retirer à tout moment dans Paramètres, et ce choix est redemandé au plus tôt 30 jours après un refus.</li>
+              <li><strong>Visites de produits :</strong> quand vous ouvrez la fiche d'un produit, Vendza compte une visite, au plus une fois par jour et par appareil. Seuls le produit, la date et, si vous l'avez accepté ou renseigné dans votre profil, votre département sont enregistrés. Aucun compte, aucune adresse réseau et aucune position exacte n'y sont associés. Le vendeur ne voit que des totaux.</li>
+              <li><strong>Statistiques pour les vendeurs :</strong> les vendeurs voient les départements de livraison de leurs commandes, les produits et couleurs les plus choisis, et le nombre de clients qui ont leurs produits dans leur panier. Ces informations sont agrégées : elles ne désignent jamais un client en particulier.</li>
+            </ul>
+          </div>
         </section>
 
         {/* SECTION 04 */}

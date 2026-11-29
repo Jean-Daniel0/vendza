@@ -148,3 +148,14 @@ export function ratingStats(reviews: Array<{ productId: string; note: number }>,
   const mine = reviews.filter(r => ids.has(r.productId) && Number(r.note) > 0);
   return { count: mine.length, average: mine.length ? Math.round((mine.reduce((s, r) => s + Number(r.note), 0) / mine.length) * 10) / 10 : null };
 }
+
+/** Commandes payées passées sur les `days` derniers jours (aujourd'hui inclus). */
+export function paidOrdersSince(orders: StatOrder[], days: number, now: Date = new Date()): number {
+  const from = startOfDay(now); from.setDate(from.getDate() - (days - 1));
+  return orders.filter(o => { if (!isPaid(o)) return false; const d = parseOrderDate(o.date); return !!d && d.getTime() >= from.getTime(); }).length;
+}
+/** Taux de conversion en % (une décimale) ; null s'il n'y a pas de visite ou si les chiffres sont incohérents (suivi récent). */
+export function conversionRate(orders: number, views: number): number | null {
+  if (!(views > 0) || orders > views) return null;
+  return Math.round((orders / views) * 1000) / 10;
+}

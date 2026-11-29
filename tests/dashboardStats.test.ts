@@ -66,3 +66,14 @@ import { countCartInterest } from '../server/vendorInsights';
 assert.deepEqual(countCartInterest([]), { in_carts: 0, by_product: [] });
 assert.deepEqual(countCartInterest([{ product_id: 'a', user_id: 'u1' }, { product_id: 'a', user_id: 'u1' }, { product_id: 'a', user_id: 'u2' }, { product_id: 'b', user_id: 'u1' }]), { in_carts: 2, by_product: [{ product_id: 'a', carts: 2 }, { product_id: 'b', carts: 1 }] });
 console.log('✓ vendorInsights');
+import { paidOrdersSince, conversionRate } from '../src/lib/dashboardStats';
+{
+  const N = new Date(2026, 10, 28);
+  const os: any[] = [{ id: 'a', status: 'livree', date: '28/11/2026', items: [] }, { id: 'b', status: 'payee', date: '01/11/2026', items: [] }, { id: 'c', status: 'livree', date: '20/10/2026', items: [] }, { id: 'd', status: 'annulee', date: '27/11/2026', items: [] }];
+  assert.equal(paidOrdersSince(os, 30, N), 2);
+  assert.equal(paidOrdersSince(os, 7, N), 1);
+  assert.equal(conversionRate(2, 40), 5); assert.equal(conversionRate(1, 3), 33.3);
+  assert.equal(conversionRate(0, 0), null);       // aucune visite : pas de taux
+  assert.equal(conversionRate(5, 2), null);       // plus de commandes que de visites suivies : pas de faux taux
+  console.log('✓ conversion');
+}
