@@ -1,5 +1,5 @@
 import { useGeo } from '../lib/useGeo';
-import { viewerRegion, shouldAskGeo, productRegionRank } from '../lib/geo';
+import { viewerRegion, shouldAskGeo, productRegionRank, placeLabel, distanceToProductKm, distanceLabel, type Viewer } from '../lib/geo';
 import React, { useState, useEffect } from 'react';
 import { Search, MapPin, Sparkles, Flame, Clock, Plus, Star, Store, X } from 'lucide-react';
 import { Product, UserProfile, Review } from '../types';
@@ -404,7 +404,7 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
                 {gridProducts.map((p, i) => (
                   <React.Fragment key={p.id}>
-                    <ProductGridCard product={p} rating={getProductRating(p)} onView={() => viewProduct(p)} onAdd={() => onAddToCart(p)} tauxUSD={tauxUSD} />
+                    <ProductGridCard product={p} rating={getProductRating(p)} onView={() => viewProduct(p)} onAdd={() => onAddToCart(p)} tauxUSD={tauxUSD}  viewer={viewer}/>
                     {/* Mini carrousel « Super aubaines » glissé parmi les produits, après le 3e */}
                     {i === 2 && activeTab === 'tous' && discountProducts.length > 0 && (
                       <PromoCarouselCard products={discountProducts.slice(0, 6)} onView={viewProduct} tauxUSD={tauxUSD} />
@@ -633,7 +633,7 @@ const PromoCarouselCard: React.FC<{ products: Product[]; onView: (p: Product) =>
 
 
 /* Grid Card Inner Component */
-export const ProductGridCard: React.FC<{ product: Product; rating: number | null; onView: () => void; onAdd: () => void; tauxUSD?: number }> = ({ product, rating, onView, onAdd, tauxUSD = 130 }) => {
+export const ProductGridCard: React.FC<{ product: Product; rating: number | null; onView: () => void; onAdd: () => void; tauxUSD?: number; viewer?: Viewer | null }> = ({ product, rating, onView, onAdd, tauxUSD = 130, viewer }) => {
   const isColor = product.image_url && product.image_url.startsWith('#') && product.image_url.length <= 7;
   return (
     <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs hover:shadow-md hover:border-blue-400 transition-all duration-300 group flex flex-col justify-between">
@@ -670,9 +670,14 @@ export const ProductGridCard: React.FC<{ product: Product; rating: number | null
         <div className="p-3">
           <div className="flex items-center gap-1 mb-1">
             <span className="text-[9px] font-extrabold text-slate-400 uppercase tracking-widest">{product.cat}</span>
-            <span className="text-slate-200 text-[8px]">•</span>
-            <span className="text-[9px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.2 rounded">{product.caracteristiques['Origine'] || 'Haïti'}</span>
+            {placeLabel(product) && <span className="text-slate-200 text-[8px]">•</span>}
+            {placeLabel(product) && (
+              <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.2 rounded"><MapPin size={8} />{placeLabel(product)}</span>
+            )}
           </div>
+          {distanceLabel(distanceToProductKm(product, viewer ?? null)) && (
+            <p className="mb-1 text-[9px] font-semibold text-slate-400" data-testid="product-distance">{distanceLabel(distanceToProductKm(product, viewer ?? null))}</p>
+          )}
 
           <h4 className="text-xs font-bold text-slate-800 leading-snug group-hover:text-blue-500 line-clamp-2 min-h-[32px]">
             {product.nom}

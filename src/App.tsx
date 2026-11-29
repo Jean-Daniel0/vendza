@@ -12,7 +12,7 @@ import { usePushStatus } from './lib/pushStatus';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { trackProductView } from './lib/viewTracker';
-import { viewerRegion, readGeo } from './lib/geo';
+import { viewerRegion, readGeo, currentViewer } from './lib/geo';
 import { ReferralView } from './components/ReferralView';
 import { SettingsView } from './components/SettingsView';
 import { playNotifSound, isFreshIncoming } from './lib/notifSound';
@@ -4471,7 +4471,8 @@ Vous retrouverez votre code QR unique sur votre "Reçu de Commande" depuis votre
                     return (
                       <ProductGridCard 
                         key={p.id} 
-                        product={p} 
+                        product={p}
+                        viewer={currentViewer(currentUser)} 
                         rating={computedRating} 
                         onView={() => {
                           setSelectedProduct(p);

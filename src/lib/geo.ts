@@ -116,3 +116,44 @@ export function productRegionRank(p: { departement?: string; commune?: string; v
   const covers = plan === 'pro national' || (p.vendeurPremiumDepts || []).some(d => String(d).toLowerCase().trim() === dept);
   return covers ? 1 : 0;
 }
+
+// ---------- Affichage du lieu d'un produit ----------
+type Placed = { departement?: string; commune?: string; caracteristiques?: Record<string, string> };
+
+/** Lieu réel du produit : « Delmas · Ouest ». Jamais « Haïti » par défaut : sans lieu connu, on n'affiche rien. */
+export function placeLabel(p: Placed): string {
+  const c = String(p.commune || '').trim(), d = String(p.departement || '').trim();
+  if (c && d) return `${c} · ${d}`;
+  if (d) return d;
+  if (c) return c;
+  const o = String(p.caracteristiques?.['Origine'] || '').trim();
+  return /^ha[iï]ti$/i.test(o) ? '' : o;
+}
+
+const norm = (s?: string) => String(s || '').toLowerCase().trim();
+/** Position approximative d'un lieu : la commune si elle est connue, sinon le centre de son département. */
+function centre(departement?: string, commune?: string): { lat: number; lng: number } | null {
+  const c = POINTS.find(p => norm(p.commune) === norm(commune) && (!departement || norm(p.departement) === norm(departement)));
+  if (c) return c;
+  const inDep = POINTS.filter(p => norm(p.departement) === norm(departement));
+  if (!inDep.length) return null;
+  return { lat: inDep.reduce((s, p) => s + p.lat, 0) / inDep.length, lng: inDep.reduce((s, p) => s + p.lng, 0) / inDep.length };
+}
+
+/** Distance approximative (km, arrondie à 5 km) entre le visiteur et le produit ; null si l'un des deux lieux est inconnu. */
+export function distanceToProductKm(p: Placed, v: Viewer): number | null {
+  if (!v) return null;
+  if (norm(p.commune) && norm(p.commune) === norm(v.commune) && norm(p.departement) === norm(v.departement)) return 0;
+  const a = centre(v.departement, v.commune), b = centre(p.departement, p.commune);
+  if (!a || !b) return null;
+  return Math.round(distanceKm(a.lat, a.lng, b.lat, b.lng) / 5) * 5;
+}
+export function distanceLabel(km: number | null): string {
+  if (km === null) return '';
+  return km === 0 ? 'Dans votre commune' : `≈ ${Math.max(5, km)} km de vous`;
+}
+
+/** Région du visiteur lue sur l'appareil, sans jamais lever d'erreur (navigation privée, stockage bloqué). */
+export function currentViewer(profile: { departement?: string; commune?: string } | null | undefined): Viewer {
+  try { return viewerRegion(profile, readGeo(localStorage)); } catch { return viewerRegion(profile, null); }
+}

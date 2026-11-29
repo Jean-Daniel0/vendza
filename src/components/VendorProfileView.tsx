@@ -1,3 +1,4 @@
+import { placeLabel } from '../lib/geo';
 import React, { useState, useEffect } from 'react';
 import { LogoLoader } from './LogoLoader';
 import { 
@@ -487,7 +488,7 @@ export const VendorProfileView: React.FC<VendorProfileViewProps> = ({
             <EIcon name="Store" /> Compte vendeur
           </span>
           <span className="text-[9.5px] font-black tracking-wider uppercase bg-emerald-50 text-emerald-700 border border-emerald-100 px-3 py-1 rounded-full flex items-center gap-1">
-            <MapPin size={10} /> {vendorProfile.commune || 'Haïti'}
+            <MapPin size={10} /> {placeLabel({ commune: vendorProfile.commune, departement: vendorProfile.departement }) || 'Lieu non précisé'}
           </span>
           <span className="text-[9.5px] font-black tracking-wider uppercase bg-amber-50 text-amber-600 border border-amber-100 px-3 py-1 rounded-full">
             <EIcon name="Calendar" /> Depuis {new Date(vendorProfile.createdAt).getFullYear()}

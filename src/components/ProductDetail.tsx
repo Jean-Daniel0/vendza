@@ -1,3 +1,4 @@
+import { placeLabel, currentViewer, distanceToProductKm, distanceLabel } from '../lib/geo';
 import React, { useState } from 'react';
 import { 
   ArrowLeft, ThumbsUp, ShoppingCart, Bolt, Heart, 
@@ -694,7 +695,7 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
               ))}
               <div className="grid grid-cols-3 py-2">
                 <span className="font-extrabold text-slate-700 uppercase tracking-widest text-[10px]">Origine</span>
-                <span className="col-span-2 text-slate-600 text-xs font-semibold">Haïti (Vendeur localisé)</span>
+                <span className="col-span-2 text-slate-600 text-xs font-semibold">{placeLabel(product) || 'Non précisée par le vendeur'}</span>
               </div>
             </div>
           )}
@@ -707,10 +708,11 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
                   <div className="p-2.5 bg-white rounded-lg border border-slate-200">
                     <span className="text-[9px] font-black text-slate-400 uppercase tracking-wider block">Origine d'expédition</span>
                     <span className="text-xs font-bold text-[#0c1445]">
-                      {product.commune && product.departement 
-                        ? `${product.commune}, ${product.departement}` 
-                        : (product.caracteristiques['Origine'] || 'Haïti')}
+                      {placeLabel(product) || 'Non précisée par le vendeur'}
                     </span>
+                    {distanceLabel(distanceToProductKm(product, currentViewer(user))) && (
+                      <span className="mt-0.5 block text-[10px] font-semibold text-slate-400" data-testid="detail-distance">{distanceLabel(distanceToProductKm(product, currentViewer(user)))}</span>
+                    )}
                   </div>
 
                   <div className="p-2.5 bg-white rounded-lg border border-slate-200">
@@ -730,7 +732,7 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
                   <div className="p-2.5 bg-white rounded-lg border border-slate-200">
                     <span className="text-[9px] font-black text-slate-400 uppercase tracking-wider block">Région</span>
                     <span className="text-xs font-bold text-slate-600">
-                      {product.departement || 'Haïti (Vendeur localisé)'}
+                      {product.departement || 'Non précisée'}
                     </span>
                   </div>
                 </div>
@@ -901,7 +903,7 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
                   </div>
                   <p className="text-[11px] text-slate-300 font-medium flex items-center gap-1 mt-0.5">
                     <MapPin size={11} className="text-teal-400" />
-                    <span>Région : {product.caracteristiques?.['Origine'] || 'Haïti'}</span>
+                    <span>{placeLabel(product) ? `Lieu : ${placeLabel(product)}` : 'Lieu non précisé'}</span>
                   </p>
                 </div>
               </div>

@@ -62,3 +62,20 @@ assert.equal(productRegionRank({ departement: 'Nord', vendeurPlan: 'Gratuit' }, 
 assert.equal(productRegionRank({ departement: 'Ouest', commune: 'Delmas' }, { departement: 'Ouest', commune: 'Delmas', source: 'profil' }), 2);
 assert.equal(productRegionRank({ departement: 'Nord', vendeurPlan: 'pro_national' }, null), 0);
 console.log('✓ geo rank');
+import { placeLabel, distanceToProductKm, distanceLabel } from '../src/lib/geo';
+assert.equal(placeLabel({ commune: 'Delmas', departement: 'Ouest' }), 'Delmas · Ouest');
+assert.equal(placeLabel({ departement: 'Nord' }), 'Nord');
+assert.equal(placeLabel({ caracteristiques: { Origine: 'Haïti' } }), '');          // plus de « Haïti » par défaut
+assert.equal(placeLabel({ caracteristiques: { Origine: 'Haiti' } }), '');
+assert.equal(placeLabel({ caracteristiques: { Origine: 'Jacmel' } }), 'Jacmel');
+assert.equal(placeLabel({}), '');
+const vw = { departement: 'Ouest', commune: 'Delmas', source: 'position' as const };
+assert.equal(distanceToProductKm({ commune: 'Delmas', departement: 'Ouest' }, vw), 0);
+assert.equal(distanceLabel(0), 'Dans votre commune');
+const dk = distanceToProductKm({ commune: 'Cap-Haïtien', departement: 'Nord' }, vw)!;
+assert.ok(dk >= 125 && dk <= 135 && dk % 5 === 0, String(dk));
+assert.equal(distanceToProductKm({ commune: 'Delmas', departement: 'Ouest' }, null), null);
+assert.equal(distanceToProductKm({}, vw), null);
+assert.ok(distanceToProductKm({ departement: 'Sud' }, vw)! > 50);                   // département seul : centre du département
+assert.equal(distanceLabel(null), ''); assert.equal(distanceLabel(2), '≈ 5 km de vous');
+console.log('✓ geo place');
