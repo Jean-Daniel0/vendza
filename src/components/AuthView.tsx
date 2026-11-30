@@ -9,6 +9,8 @@ import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
 import { EIcon, RichText } from './EIcon';
 import { requestWelcomeEmail } from '../lib/welcomeEmail';
 import { attachPendingReferral } from '../lib/referralCapture';
+import { EmailCodeFlow } from './EmailCodeFlow';
+import { isEmailNotConfirmed } from '../lib/emailCode';
 interface AuthViewProps {
   // mode = 'signup' : nouvel inscrit (profil à compléter) ; 'login' : connexion normale.
   // La redirection (tableau de bord ou profil) est faite par l'application, pas ici.
@@ -49,6 +51,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
     setActiveTab(tab);
     setNotification(null);
   };
+
+  // Code e-mail : confirmation d'adresse ou mot de passe oublié
+  const [codeFlow, setCodeFlow] = useState<null | { mode: 'confirm' | 'forgot'; email: string; sent: boolean }>(null);
 
   // Login fields
   const [loginEmail, setLoginEmail] = useState<string>('');
@@ -180,6 +185,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
       });
 
       if (error) {
+        if (isEmailNotConfirmed(error)) {
+          setCodeFlow({ mode: 'confirm', email: loginEmail, sent: false });
+          return;
+        }
         console.error("[Vendza Supabase Auth Error]", error);
         showNotice(`Erreur de connexion : ${error.message}`, 'error');
         return;
@@ -445,8 +454,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
       if (authData && authData.user && !authData.session) {
         handleTabChange('login');
         setLoginEmail(email);
+        setLoginPassword(password);
         setLoginType(signupType);
-        showNotice("[[CheckCircle2]] Compte créé. Un e-mail de confirmation vous a été envoyé : ouvrez-le pour confirmer votre adresse, puis connectez-vous ici.", 'success');
+        setIsLoading(false);
+        setCodeFlow({ mode: 'confirm', email, sent: true });
         return;
       }
 
@@ -541,6 +552,24 @@ export const AuthView: React.FC<AuthViewProps> = ({
       setIsLoading(false);
     }
   };
+
+  if (codeFlow) {
+    return (
+      <EmailCodeFlow
+        mode={codeFlow.mode}
+        initialEmail={codeFlow.email}
+        alreadySent={codeFlow.sent}
+        onBack={() => setCodeFlow(null)}
+        onDone={(mail, message) => {
+          setCodeFlow(null);
+          setActiveTab('login');
+          setLoginEmail(mail);
+          if (codeFlow.mode === 'forgot') setLoginPassword('');
+          showNotice('[[CheckCircle2]] ' + message, 'success');
+        }}
+      />
+    );
+  }
 
   return (
     <div className="max-w-md mx-auto space-y-5">
@@ -640,7 +669,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
             <div className="space-y-1">
               <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-slate-500">
                 <span>Mot de passe</span>
-                <span className="text-blue-500 font-bold select-none cursor-pointer">Oublié ?</span>
+                <button type="button" onClick={() => setCodeFlow({ mode: 'forgot', email: loginEmail, sent: false })} className="text-blue-500 font-bold cursor-pointer hover:underline normal-case tracking-normal">Oublié ?</button>
               </div>
               <div className="relative">
                 <input
