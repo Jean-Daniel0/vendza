@@ -29,6 +29,7 @@ import { runNewToday, runPopular, runVendorSummary, runDeliveryReminder, notifyD
 import { normalizeMoncashNumber } from './server/moncash';
 import { reconcileMoncashPayments } from './server/bazikReconcile';
 import { loadEmailConfig } from './server/email';
+import { executeVendorPayout as runVendorPayout, handleTransferEvent, type PayoutDeps } from './server/vendorPayout';
 import { notifyOrderConfirmed, notifyDeliveryConfirmed, notifyPayoutSent, notifyPayoutFailed, notifyRefundPaid, notifyWelcome } from './server/emailEvents';
 import { moncashConfig, shouldUseDirect, makeMoncashOrderId, createMoncashClient, confirmMoncashPayment, tryDirectPayment } from './server/moncashDirect';
 import { isSellerexHostname, sellerexHtml } from './server/sellerexCore';
@@ -348,16 +349,6 @@ async function getAuthedUser(req: express.Request): Promise<{ id: string; email?
     return { id: data.user.id, email: data.user.email || undefined };
   } catch {
     return null;
-  }
-}
-
-// Libère le verrou anti double-virement si l'appel Bazik échoue (permet de réessayer)
-async function releasePayoutLock(reference: string | null) {
-  try {
-    if (!reference || !supabase) return;
-    await supabase.from('payouts').delete().eq('reference', reference).eq('status', 'pending');
-  } catch (e: any) {
-    console.warn('[Payout Lock] release failed:', e?.message);
   }
 }
 
@@ -2005,133 +1996,9 @@ app.post('/api/bazik/webhook/transfer', express.raw({ type: '*/*' }), async (req
 
     const payload = JSON.parse(rawBody);
     console.log('[Bazik Transfer Webhook] Signature verified. Event Type:', payload.type, 'referenceId:', payload.referenceId);
-
-    const { type, referenceId, failureReason, amount } = payload;
-    let orderId = referenceId || '';
-    if (orderId.startsWith('PAY_VENDOR_')) {
-      orderId = orderId.replace('PAY_VENDOR_', '');
-    }
-
-    if (!orderId) {
-      console.error('[Bazik Transfer Webhook Error] Missing referenceId/orderId in transfer payload.');
-      return res.status(400).send('Missing referenceId');
-    }
-
-    if (type === 'transfer.succeeded') {
-      console.log(`[Bazik Transfer Webhook] Payout succeeded for reference ${referenceId}, orderId: ${orderId}`);
-      if (isSupabaseConfigured && supabase) {
-        // Fetch order to get vendor_id and total_price
-        const { data: order, error: orderFetchErr } = await supabase
-          .from('orders')
-          .select('*')
-          .eq('id', orderId)
-          .maybeSingle();
-
-        if (orderFetchErr || !order) {
-          console.error(`[Bazik Transfer Webhook Error] Order not found for id ${orderId}:`, orderFetchErr?.message);
-        } else {
-          const vendorId = order.vendor_id || order.vendeur_id || order.seller_id;
-          const finalAmount = Number(amount) || await getMontantVendeurForOrder(order);
-
-          // Update order in DB
-          const { error: updateErr } = await supabase
-            .from('orders')
-            .update({
-              vendor_credited: true,
-              vendor_credited_at: new Date().toISOString()
-            })
-            .eq('id', orderId);
-
-
-          if (!updateErr) fireReferralCredit(String(orderId));
-          if (!updateErr && supabase) fireEmail(notifyPayoutSent(emailDeps(), orderId, vendorId, finalAmount));
-          if (!updateErr && supabase) fireEmail(notifyPayoutPush(supabase, sendOneSignalPushMany, String(orderId), vendorId, finalAmount));
-
-          if (vendorId) {
-            // Update vendor wallet (transfer from pending_balance to available_balance)
-            const { data: wallet } = await supabase
-              .from('vendor_wallets')
-              .select('*')
-              .eq('vendor_id', vendorId)
-              .maybeSingle();
-
-            if (wallet) {
-              await supabase
-                .from('vendor_wallets')
-                .update({
-                  pending_balance: Math.max(0, (Number(wallet.pending_balance) || 0) - finalAmount),
-                  available_balance: (Number(wallet.available_balance) || 0) + finalAmount,
-                  updated_at: new Date().toISOString()
-                })
-                .eq('vendor_id', vendorId);
-            } else {
-              await supabase
-                .from('vendor_wallets')
-                .insert({
-                  vendor_id: vendorId,
-                  pending_balance: 0,
-                  available_balance: finalAmount,
-                  total_earned: finalAmount,
-                  updated_at: new Date().toISOString()
-                });
-            }
-
-            // Record transaction
-            await supabase
-              .from('vendor_wallet_transactions')
-              .insert({
-                vendor_id: vendorId,
-                order_id: orderId,
-                amount: finalAmount,
-                type: 'credit',
-                description: `Virement MonCash confirmé — ${finalAmount} HTG disponible (transfert réussi via Bazik)`
-              });
-
-            // Create notification message for vendor
-            await supabase
-              .from('platform_messages')
-              .insert({
-                title: 'Virement MonCash confirmé !',
-                message: `Le virement MonCash de ${finalAmount.toLocaleString('fr-FR')} HTG pour la commande ${orderId} a été crédité avec succès sur votre solde disponible.`,
-                audience: vendorId,
-                is_active: true
-              });
-
-            console.log(`[Bazik Transfer Webhook] Successfully credited vendor ${vendorId} with ${finalAmount} HTG for order ${orderId}`);
-          }
-        }
-      }
-    } else if (type === 'transfer.failed') {
-      console.error(`[Bazik Transfer Webhook Failed] Transfer failed for reference ${referenceId}, orderId: ${orderId}, reason: ${failureReason}`);
-      if (isSupabaseConfigured && supabase) {
-        const { data: order } = await supabase
-          .from('orders')
-          .select('vendor_id, vendor_credited')
-          .eq('id', orderId)
-          .maybeSingle();
-
-        if (supabase) fireEmail(notifyPayoutFailed(emailDeps(), String(orderId), failureReason));
-
-        // Le virement a échoué chez Bazik (aucun argent envoyé) : on libère le verrou anti double-virement, sinon la relance
-        // serait refusée pour toujours. Jamais si la commande est déjà créditée (notification périmée ou rejouée).
-        if (order && order.vendor_credited !== true) await releasePayoutLock(`PAY_VENDOR_${orderId}`);
-
-        if (order && order.vendor_id) {
-          await supabase
-            .from('vendor_wallet_transactions')
-            .insert({
-              vendor_id: order.vendor_id,
-              order_id: orderId,
-              amount: Number(amount) || 0,
-              type: 'failed_payout',
-              description: `Échec du virement MonCash du vendeur : ${failureReason || 'Raison inconnue'}. Retry manuel requis.`
-            });
-          console.log(`[Bazik Transfer Webhook] Created failed_payout wallet transaction in DB for order: ${orderId}`);
-        }
-      }
-    }
-
-    return res.status(200).send('ok');
+    if (!isSupabaseConfigured || !supabase) return res.status(200).send('ok');
+    const r = await handleTransferEvent(payoutDeps(), payload);
+    return res.status(r.status).send(r.body);
   } catch (err: any) {
     console.error('[Bazik Transfer Webhook Exception]', err.message);
     return res.status(200).send('Handled with exception: ' + err.message);
@@ -2140,226 +2007,27 @@ app.post('/api/bazik/webhook/transfer', express.raw({ type: '*/*' }), async (req
 
 // 4. Pay Vendor (Triggered after QR code delivery validation)
 // Exécute le virement MonCash d'une commande dont la livraison est confirmée (les contrôles d'accès sont faits par l'appelant).
+// La logique est dans server/vendorPayout.ts (testée avec un faux Bazik) ; ici on fournit les vrais services.
+const payoutDeps = (): PayoutDeps => ({
+  db: isSupabaseConfigured ? supabase : null,
+  getAmount: getMontantVendeurForOrder,
+  normalizeWallet: normalizeMoncashNumber,
+  getToken: getBazikToken,
+  fetchFn: (url, init) => fetch(url, init),
+  isProduction,
+  env: process.env as any,
+  onCredited: (orderId) => fireReferralCredit(orderId),
+  onPayoutSent: (orderId, vendorId, amount) => {
+    fireEmail(notifyPayoutSent(emailDeps(), orderId, vendorId, amount));
+    fireEmail(notifyPayoutPush(supabase, sendOneSignalPushMany, String(orderId), vendorId, amount));
+  },
+  onPayoutFailed: (orderId, reason) => fireEmail(notifyPayoutFailed(emailDeps(), String(orderId), reason)),
+});
 async function executeVendorPayout(
   order: any,
   opts: { clientAmount?: any; clientFirstName?: string; clientLastName?: string } = {}
 ): Promise<{ status: number; body: any }> {
-  const orderId = order.id;
-  const { clientAmount, clientFirstName, clientLastName } = opts;
-  let payoutLockRef: string | null = null;
-  try {
-    if (!isSupabaseConfigured || !supabase) {
-      return { status: 500, body: { error: "Database not configured on server." } };
-    }
-    if (order.vendor_credited === true) {
-      return { status: 409, body: { error: "Cette commande a déjà été versée au vendeur." } };
-    }
-
-    // --- Montant calculé côté serveur (jamais supérieur à ce que dit la base) ---
-    const payoutVendorId = order.vendor_id || order.seller_id || order.owner_id;
-    const serverAmount = Math.round(await getMontantVendeurForOrder(order));
-    const requestedAmount = Math.round(Number(clientAmount) || 0);
-    const amount = requestedAmount > 0 ? Math.min(requestedAmount, serverAmount) : serverAmount;
-    if (requestedAmount > 0 && requestedAmount !== serverAmount) {
-      console.warn(`[Bazik Pay Vendor] Client amount ${requestedAmount} differs from server amount ${serverAmount} for order ${orderId}; using ${amount}.`);
-    }
-    if (!(amount > 0)) {
-      return { status: 400, body: { error: "Montant du virement invalide." } };
-    }
-
-    // --- Portefeuille MonCash lu en base (profil puis boutique), jamais depuis la requête ---
-    let vendorWallet = '';
-    let moncashName = '';
-    if (payoutVendorId) {
-      // 1) table privée (source de vérité) ; 2) anciennes colonnes, tant qu'elles existent
-      const { data: payoutPrivate } = await supabase.from('vendor_private').select('moncash, moncash_nom').eq('user_id', payoutVendorId).maybeSingle();
-      const { data: payoutProfile } = await supabase
-        .from('profiles')
-        .select('numero_moncash, moncash_nom')
-        .eq('id', payoutVendorId)
-        .maybeSingle();
-      vendorWallet = payoutPrivate?.moncash || payoutProfile?.numero_moncash || '';
-      moncashName = ((payoutPrivate?.moncash_nom || payoutProfile?.moncash_nom) || '').trim();
-      if (!vendorWallet) {
-        const { data: payoutShop } = await supabase
-          .from('shops')
-          .select('moncash, moncash_nom')
-          .eq('vendor_id', payoutVendorId)
-          .maybeSingle();
-        vendorWallet = payoutShop?.moncash || '';
-        moncashName = moncashName || (payoutShop?.moncash_nom || '').trim();
-      }
-    }
-    if (!vendorWallet) {
-      return { status: 400, body: { error: "Le vendeur n'a pas configuré son numéro MonCash." } };
-    }
-    // Bazik attend 8 ou 11 chiffres : « +509 37 12 34 56 » devient « 37123456 » ; un numéro inexploitable est refusé AVANT tout verrou ou appel.
-    const bazikWallet = normalizeMoncashNumber(vendorWallet);
-    if (!bazikWallet) {
-      return { status: 400, body: { error: "Le numéro MonCash du vendeur est invalide (8 chiffres attendus). Le vendeur doit le corriger dans les paramètres de sa boutique." } };
-    }
-    const nameParts = moncashName ? moncashName.split(/\s+/) : [];
-    const vendorFirstName = nameParts[0] || clientFirstName || 'Vendeur';
-    const vendorLastName = nameParts.slice(1).join(' ') || clientLastName || 'Vendza';
-
-    // --- Verrou durable anti double-virement (index unique sur payouts.reference) ---
-    const payoutRef = `PAY_VENDOR_${orderId}`;
-    const { error: lockErr } = await supabase
-      .from('payouts')
-      .insert({ vendor_id: payoutVendorId, amount, status: 'pending', reference: payoutRef });
-    if (lockErr) {
-      if ((lockErr as any).code === '23505') {
-        return { status: 409, body: { error: "Un virement est déjà en cours ou effectué pour cette commande." } };
-      }
-      console.warn('[Bazik Pay Vendor] payouts lock insert failed (non bloquant):', lockErr.message);
-    } else {
-      payoutLockRef = payoutRef;
-    }
-
-    const secretKey = process.env.BAZIK_SECRET_KEY || '';
-    const isSimulation = !secretKey || secretKey === "sk_proj_...";
-    if (isSimulation && isProduction() && process.env.ALLOW_PAYMENT_SIMULATION !== 'true') {
-      // SÉCURITÉ : on ne « simule » JAMAIS un virement en production (cela marquerait la commande comme réglée sans argent réel)
-      console.error('[Bazik Pay Vendor] BAZIK_SECRET_KEY missing/placeholder in production: payout refused (set ALLOW_PAYMENT_SIMULATION=true only for tests).');
-      await releasePayoutLock(payoutLockRef);
-      return { status: 503, body: { error: "Passerelle de paiement non configurée (clé Bazik manquante) : le virement est impossible pour l'instant." } };
-    }
-    console.log(`[Bazik Pay Vendor Log] Payout attempt details:
-      Order ID: ${orderId}
-      Amount to transfer: ${amount} GDES/HTG
-      Destination Wallet: ${vendorWallet}
-      Execution Mode: ${isSimulation ? 'SIMULATION (No valid BAZIK_SECRET_KEY)' : 'REAL (BAZIK_SECRET_KEY configured)'}`);
-
-    if (isSimulation) {
-      console.warn('[Bazik Pay Vendor Simulation] No secret key. Simulating successful transfer request.');
-      
-      // Perform immediate simulated credit of vendor wallet
-      if (isSupabaseConfigured && supabase) {
-        const vendorId = order.vendor_id || order.vendeur_id || order.seller_id;
-        const finalAmount = Number(amount) || await getMontantVendeurForOrder(order);
-
-        // Update order
-        await supabase
-          .from('orders')
-          .update({
-            vendor_credited: true,
-            vendor_credited_at: new Date().toISOString()
-          })
-          .eq('id', orderId);
-        fireReferralCredit(String(orderId));
-
-        if (vendorId) {
-          // Update wallet
-          const { data: wallet } = await supabase
-            .from('vendor_wallets')
-            .select('*')
-            .eq('vendor_id', vendorId)
-            .maybeSingle();
-
-          if (wallet) {
-            await supabase
-              .from('vendor_wallets')
-              .update({
-                pending_balance: Math.max(0, (Number(wallet.pending_balance) || 0) - finalAmount),
-                available_balance: (Number(wallet.available_balance) || 0) + finalAmount,
-                updated_at: new Date().toISOString()
-              })
-              .eq('vendor_id', vendorId);
-          } else {
-            await supabase
-              .from('vendor_wallets')
-              .insert({
-                vendor_id: vendorId,
-                pending_balance: 0,
-                available_balance: finalAmount,
-                total_earned: finalAmount,
-                updated_at: new Date().toISOString()
-              });
-          }
-
-          // Insert transaction
-          await supabase
-            .from('vendor_wallet_transactions')
-            .insert({
-              vendor_id: vendorId,
-              order_id: orderId,
-              amount: finalAmount,
-              type: 'credit',
-              description: `Virement MonCash simulé (mode test) — ${finalAmount} HTG disponible`
-            });
-
-          // Log platform message for vendor
-          await supabase
-            .from('platform_messages')
-            .insert({
-              title: 'Fonds disponibles (Test) !',
-              message: `Le virement MonCash simulé de ${finalAmount.toLocaleString('fr-FR')} HTG pour la commande ${orderId} a été confirmé (mode test).`,
-              audience: vendorId,
-              is_active: true
-            });
-          
-          console.log(`[Bazik Pay Vendor Simulation] Successfully simulated wallet credit for vendor ${vendorId} with ${finalAmount} HTG`);
-        }
-      }
-
-      return { status: 200, body: {
-        success: true,
-        is_simulated: true,
-        status: "succeeded",
-        referenceId: `PAY_VENDOR_${orderId}`,
-        message: "Virement MonCash simulé initié et crédité avec succès (mode test)."
-      } };
-    }
-
-    const token = await getBazikToken();
-    console.log(`[Bazik API] Initiating withdraw of ${amount} GDES to MonCash wallet ${vendorWallet} for order ${orderId}...`);
-
-    const response = await fetch('https://api.bazik.io/moncash/withdraw', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify({
-        gdes: Math.round(Number(amount)),
-        wallet: bazikWallet,
-        description: `Transfert de fonds Vendza - Commande ${orderId}`,
-        referenceId: `PAY_VENDOR_${orderId}`,
-        customerFirstName: vendorFirstName || 'Vendeur',
-        customerLastName: vendorLastName || 'Vendza',
-        customerEmail: 'info@vendza.store',
-        webhookUrl: 'https://www.vendza.store/api/bazik/webhook/transfer'
-      })
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error('[Bazik API Error] Withdraw call failed:', response.status, errorText);
-      await releasePayoutLock(payoutLockRef);
-      if (response.status === 402) {
-        return { status: 402, body: { error: "Solde Bazik insuffisant pour ce virement (montant + frais). Rechargez le compte Bazik, puis relancez : le virement n'a pas été envoyé." } };
-      }
-      return { status: response.status, body: { error: `Le virement via Bazik a échoué: ${errorText}` } };
-    }
-
-    const data: any = await response.json();
-    console.log('[Bazik API] Withdraw successfully initiated:', data);
-
-    try {
-      if (data.transaction_id) await supabase.from('payouts').update({ bazik_transaction_id: String(data.transaction_id) }).eq('reference', `PAY_VENDOR_${orderId}`);
-    } catch (e: any) { console.warn('[Bazik Pay Vendor] identifiant du virement non enregistré (non bloquant):', e?.message); }
-
-    return { status: 200, body: {
-      success: true,
-      status: data.status || 'pending',
-      transactionId: data.transaction_id || data.transactionId || null,
-      referenceId: `PAY_VENDOR_${orderId}`
-    } };
-  } catch (err: any) {
-    console.error('[Bazik Pay Vendor Exception]', err.message);
-    await releasePayoutLock(payoutLockRef);
-    return { status: 500, body: { error: err.message || 'Erreur interne lors du traitement du virement' } };
-  }
+  return runVendorPayout(payoutDeps(), order, opts);
 }
 
 app.post('/api/bazik/pay-vendor', async (req, res) => {
