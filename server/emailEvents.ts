@@ -112,8 +112,9 @@ export async function notifyWelcome(deps: EmailDeps, userId: string, vendor: boo
 }
 
 /** Invitation fondateurs : un seul e-mail par vendeur, avec lien et en-têtes de désinscription. */
-export async function sendFounderInvite(deps: EmailDeps, userId: string, remaining: number, unsubscribeUrl: string): Promise<Outcome> {
+export async function sendFounderInvite(deps: EmailDeps, userId: string, remaining: number, unsubscribeUrl: string, repeatTag = ''): Promise<Outcome> {
   const cfg = deps.cfg; if (!cfg) return 'disabled';
-  return deliver(deps, 'founder_invite', `founder_invite:${userId}`, userId, null, n => founderInvite({ siteUrl: cfg.siteUrl, name: n, remaining, unsubscribeUrl }), '',
+  // repeatTag : renvoi volontaire par l'admin -> clé unique, donc ni anti-doublon ni idempotence Resend ne bloquent.
+  return deliver(deps, 'founder_invite', `founder_invite:${userId}${repeatTag ? ':' + repeatTag : ''}`, userId, null, n => founderInvite({ siteUrl: cfg.siteUrl, name: n, remaining, unsubscribeUrl }), '',
     { 'List-Unsubscribe': `<${unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
 }

@@ -51,6 +51,19 @@ assert.ok(founderInvite({ siteUrl: cfg.siteUrl, remaining: 1, unsubscribeUrl: ur
   assert.equal(r3.recipients, 0); assert.equal(r3.alreadySent, 2); assert.equal(sent.length, 2); // b, d (pas de consentement) et v1 (membre) n'ont jamais reçu
   console.log('  ✓ founderEmail: consentement, envoi unique, lots, simulation, e-mails désactivés');
 
+  // --- renvoi volontaire : même adresse, plusieurs fois ; sans consentement jamais
+  const before = sent.length;
+  const rs = await run(cfg, { simulate: true, resend: true });
+  assert.deepEqual([rs.status, rs.recipients, rs.alreadySent], ['simulation', 2, 0]);
+  const a1 = await run(cfg, { simulate: false, resend: true });
+  assert.deepEqual([a1.status, a1.recipients, a1.remaining], ['sent', 2, 0]);
+  const a2 = await run(cfg, { simulate: false, resend: true });
+  assert.equal(a2.recipients, 2);
+  assert.equal(sent.length - before, 4); assert.ok(!sent.includes('b@x.co') && !sent.includes('d@x.co') && !sent.includes('v1@x.co'));
+  const again = await run(cfg, { simulate: false });
+  assert.equal(again.recipients, 0); // sans l'option, l'envoi unique reste la règle
+  console.log('  ✓ founderEmail: renvoi volontaire à la même adresse (consentement toujours exigé)');
+
   // --- routes de désinscription : GET ne change rien, POST désinscrit, jeton faux refusé
   const handlers: Record<string, any> = {}; const updates: any[] = [];
   const app: any = { get: (p: string, h: any) => { handlers['GET ' + p] = h; }, post: (p: string, h: any) => { handlers['POST ' + p] = h; } };

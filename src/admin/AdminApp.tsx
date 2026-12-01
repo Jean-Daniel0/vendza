@@ -228,10 +228,11 @@ function Founders() {
     setMsg(j.status === 'skipped' ? `Rien à envoyer : ${j.reason}.`
       : `${j.status === 'simulation' ? 'Simulation : ' : 'Envoyé à '}${j.recipients} vendeur(s)${j.status === 'simulation' ? ' recevraient l’invitation' : ''}${j.alreadyInvited ? ` (${j.alreadyInvited} déjà invité(s))` : ''}.`);
   };
+  const [resendAgain, setResendAgain] = useState(false);
   const inviteEmail = async (simulate: boolean) => {
-    if (!simulate && !window.confirm('Envoyer l’invitation par e-mail aux vendeurs non membres qui ont activé les promotions ? Chaque vendeur ne la reçoit qu’une fois (50 par envoi).')) return;
+    if (!simulate && !window.confirm(resendAgain ? 'Renvoyer l’invitation par e-mail, même aux vendeurs qui l’ont déjà reçue (promotions activées, 50 au maximum) ?' : 'Envoyer l’invitation par e-mail aux vendeurs non membres qui ont activé les promotions ? Chaque vendeur ne la reçoit qu’une fois (50 par envoi).')) return;
     setBusy(true); setMsg(''); setErr('');
-    const r = await getJson('/api/admin/founders/invite-email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ simulate }) });
+    const r = await getJson('/api/admin/founders/invite-email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ simulate, resend: resendAgain }) });
     setBusy(false);
     if (!r.ok) { setErr(r.j.error || 'Envoi impossible.'); return; }
     const j = r.j;
@@ -280,6 +281,10 @@ function Founders() {
         </div>
         <p className="pt-2 font-bold">Invitation par e-mail</p>
         <p className="text-xs text-slate-500">Seulement les vendeurs non membres qui ont activé les promotions, une seule fois chacun, avec lien de désinscription.</p>
+        <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+          <input type="checkbox" checked={resendAgain} onChange={e => setResendAgain(e.target.checked)} />
+          Renvoyer même à ceux qui l’ont déjà reçu
+        </label>
         <div className="flex flex-wrap gap-2">
           <button disabled={busy} onClick={() => inviteEmail(true)} className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50">Simulation e-mail</button>
           <button disabled={busy} onClick={() => inviteEmail(false)} className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white disabled:opacity-60">Envoyer l’e-mail</button>

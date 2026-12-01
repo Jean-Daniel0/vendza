@@ -103,7 +103,7 @@ export const INVITE_EMAIL_BATCH = 50; // Resend limite le débit : on envoie par
  * Invitation par e-mail : seulement les vendeurs non membres qui ont activé les promotions (profiles.newsletter = true),
  * une seule fois par vendeur (email_log). Simulation : compte sans rien envoyer.
  */
-export async function runFounderInviteEmail(db: any, deps: EmailDeps, secret: string, opts: { simulate: boolean; batch?: number }) {
+export async function runFounderInviteEmail(db: any, deps: EmailDeps, secret: string, opts: { simulate: boolean; batch?: number; resend?: boolean }) {
   const [{ data: shops, error: e1 }, { data: members, error: e2 }] = await Promise.all([
     db.from('shops').select('vendor_id').limit(5000),
     db.from('founder_program').select('vendor_id').limit(1000),
@@ -122,8 +122,9 @@ export async function runFounderInviteEmail(db: any, deps: EmailDeps, secret: st
   const sentKeys = new Set((logged || []).map((r: any) => r.dedupe_key));
   const optedOut = targets.filter(id => !consent.has(id)).length;
   const alreadySent = targets.filter(id => consent.has(id) && sentKeys.has(`founder_invite:${id}`)).length;
-  const todo = targets.filter(id => consent.has(id) && !sentKeys.has(`founder_invite:${id}`));
-  const base = { optedOut, alreadySent, emailsEnabled: !!deps.cfg };
+  const resend = opts.resend === true;
+  const todo = targets.filter(id => consent.has(id) && (resend || !sentKeys.has(`founder_invite:${id}`)));
+  const base = { optedOut, alreadySent: resend ? 0 : alreadySent, emailsEnabled: !!deps.cfg, resend };
   if (opts.simulate) return { status: 'simulation' as const, recipients: todo.length, remaining: 0, ...base };
   if (!deps.cfg) return { status: 'skipped' as const, reason: 'E-mails désactivés (RESEND_API_KEY et EMAIL_FROM absents)', recipients: 0, remaining: todo.length, ...base };
   if (!secret) return { status: 'skipped' as const, reason: 'Secret de désinscription absent', recipients: 0, remaining: todo.length, ...base };
@@ -131,11 +132,12 @@ export async function runFounderInviteEmail(db: any, deps: EmailDeps, secret: st
   const batch = todo.slice(0, opts.batch ?? INVITE_EMAIL_BATCH);
   const left = Math.max(0, FOUNDER_TOTAL - memberIds.length);
   let sent = 0, failed = 0;
+  const tag = resend ? `r${Date.now().toString(36)}` : '';
   for (const id of batch) {
-    const out = await sendFounderInvite(deps, id, left, unsubscribeUrl(deps.cfg.siteUrl, id, secret));
+    const out = await sendFounderInvite(deps, id, left, unsubscribeUrl(deps.cfg.siteUrl, id, secret), tag);
     if (out === 'sent') sent++; else if (out === 'failed') failed++;
   }
-  return { status: 'sent' as const, recipients: sent, failed, remaining: todo.length - batch.length, ...base };
+  return { status: 'sent' as const, recipients: sent, failed, remaining: resend ? 0 : todo.length - batch.length, ...base };
 }
 
 type Deps = { supabase: any; guard: AdminGuard; send: PushMany; emailDeps: () => EmailDeps; unsubscribeSecret: string };
@@ -188,8 +190,9 @@ export function registerFounderAdminRoutes(app: Express, { supabase, guard, send
     const user = await guard(req, res); if (!user) return;
     const simulate = req.body?.simulate !== false;
     try {
-      const r = await runFounderInviteEmail(supabase, emailDeps(), unsubscribeSecret, { simulate });
-      await audit({ user_id: user.id, email: user.email || null, action: simulate ? 'fondateurs_email_simulation' : 'fondateurs_email_envoye', method: 'POST', path: `${base}/invite-email`, status: 200, ip: clientIp(req), detail: `${r.status} : ${r.recipients} destinataire(s)` });
+      const resend = req.body?.resend === true;
+      const r = await runFounderInviteEmail(supabase, emailDeps(), unsubscribeSecret, { simulate, resend });
+      await audit({ user_id: user.id, email: user.email || null, action: simulate ? 'fondateurs_email_simulation' : (resend ? 'fondateurs_email_renvoye' : 'fondateurs_email_envoye'), method: 'POST', path: `${base}/invite-email`, status: 200, ip: clientIp(req), detail: `${r.status} : ${r.recipients} destinataire(s)` });
       res.json(r);
     } catch { res.status(500).json({ error: 'Envoi impossible pour le moment.' }); }
   });
