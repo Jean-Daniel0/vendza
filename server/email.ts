@@ -2,9 +2,23 @@
 // Sans RESEND_API_KEY et EMAIL_FROM, rien n'est envoyé et rien ne casse : la plateforme fonctionne comme avant.
 export type EmailConfig = { apiKey: string; from: string; replyTo?: string; siteUrl: string };
 
+const QUOTES = /^["'`“”‘’]+|["'`“”‘’]+$/g;
+
+// Remet l'expéditeur au format accepté par Resend : « Nom <adresse@domaine> » ou « adresse@domaine ».
+// Tolère les erreurs de saisie courantes : guillemets autour, préfixe « EMAIL_FROM= », nom sans chevrons.
+// Retourne '' si aucune adresse n'est trouvée.
+export function normalizeFrom(raw: string): string {
+  let v = String(raw || '').trim().replace(/^EMAIL_FROM\s*=\s*/i, '').trim().replace(QUOTES, '').trim();
+  const m = v.match(/([^\s<>"',;]+@[^\s<>"',;]+\.[^\s<>"',;]+)/);
+  if (!m) return '';
+  const addr = m[1];
+  const name = v.replace(m[0], '').replace(/[<>]/g, '').replace(QUOTES, '').trim().replace(/["“”]/g, '');
+  return name ? `${name} <${addr}>` : addr;
+}
+
 export function loadEmailConfig(env: Record<string, string | undefined> = process.env): EmailConfig | null {
   const apiKey = (env.RESEND_API_KEY || '').trim();
-  const from = (env.EMAIL_FROM || '').trim();
+  const from = normalizeFrom(env.EMAIL_FROM || '');
   if (!apiKey || !from) return null;
   return { apiKey, from, replyTo: (env.EMAIL_REPLY_TO || '').trim() || undefined, siteUrl: (env.BASE_URL || 'https://www.vendza.store').replace(/\/+$/, '') };
 }
