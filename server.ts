@@ -29,9 +29,9 @@ import { runNewToday, runPopular, runVendorSummary, runDeliveryReminder, notifyD
 import { normalizeMoncashNumber } from './server/moncash';
 import { reconcileMoncashPayments } from './server/bazikReconcile';
 import { loadEmailConfig } from './server/email';
-import { executeVendorPayout as runVendorPayout, handleTransferEvent, type PayoutDeps } from './server/vendorPayout';
+import { executeVendorPayout as runVendorPayout, handleTransferEvent, reconcileDirectPayouts, type PayoutDeps } from './server/vendorPayout';
 import { notifyOrderConfirmed, notifyDeliveryConfirmed, notifyPayoutSent, notifyPayoutFailed, notifyRefundPaid, notifyWelcome } from './server/emailEvents';
-import { moncashConfig, shouldUseDirect, makeMoncashOrderId, createMoncashClient, confirmMoncashPayment, tryDirectPayment } from './server/moncashDirect';
+import { moncashConfig, shouldUseDirect, makeMoncashOrderId, createMoncashClient, confirmMoncashPayment, tryDirectPayment, moncashReceiver } from './server/moncashDirect';
 import { isSellerexHostname, sellerexHtml } from './server/sellerexCore';
 import { corsOriginFor } from './server/cors';
 import { runEscrowAutoRelease } from './server/escrowRelease';
@@ -1608,22 +1608,26 @@ app.post('/api/bazik/create-payment', async (req, res) => {
     return res.status(400).json({ error: "MonCash est limité à 75 000 HTG par paiement. Payez par carte bancaire, ou répartissez votre panier en plusieurs commandes." });
   }
 
-  // MonCash direct (sans Bazik) : interrupteur MONCASH_PROVIDER. En sandbox, réservé à l'admin ; les clients restent sur Bazik.
-  // Les abonnements passent toujours par Bazik pour l'instant.
+  // MonCash direct (sans Bazik) : interrupteur MONCASH_PROVIDER=direct. Dans ce mode Bazik est TOTALEMENT débranché :
+  // aucun appel, aucun secours (le code Bazik plus bas reste intact et redevient actif en remettant MONCASH_PROVIDER=bazik).
   {
     const mc = moncashConfig();
-    if (mc.provider === 'direct' && !isSubscription) {
-      const adminCaller = mc.mode === 'live' || mc.sandboxForAll ? false : await isAdminRequest(req);
-      if (shouldUseDirect({ provider: mc.provider, mode: mc.mode, isAdmin: adminCaller, isSubscription, sandboxForAll: mc.sandboxForAll })) {
-        const moncashOrderId = makeMoncashOrderId(String(orderId));
-        const direct = await tryDirectPayment(createMoncashClient(mc), { amount: numericAmount, orderId: moncashOrderId });
-        if (direct.ok) {
-          console.log(`[MonCash direct] Paiement créé (${mc.mode}) pour la commande ${orderId} : ${numericAmount} HTG`);
-          return res.json({ payment_url: direct.redirectUrl, expires_at: null, reference_id: orderId, provider: 'moncash_direct', mode: mc.mode });
-        }
-        // Bazik reste le moyen de secours : le client paie quand même, sans rien voir de ce changement
-        if (direct.ok === false) console.error(`[MonCash direct] Création impossible (${direct.reason}) : bascule sur Bazik pour la commande ${orderId}`);
+    if (mc.provider === 'direct') {
+      if (isSubscription) {
+        return res.status(400).json({ error: "Le paiement des abonnements par MonCash n'est pas encore disponible. Payez votre abonnement par carte bancaire." });
       }
+      const adminCaller = mc.mode === 'live' || mc.sandboxForAll ? false : await isAdminRequest(req);
+      if (!shouldUseDirect({ provider: mc.provider, mode: mc.mode, isAdmin: adminCaller, isSubscription, sandboxForAll: mc.sandboxForAll })) {
+        return res.status(503).json({ error: "MonCash est en phase de test et n'est pas encore ouvert aux clients. Payez par carte bancaire." });
+      }
+      const moncashOrderId = makeMoncashOrderId(String(orderId));
+      const direct = await tryDirectPayment(createMoncashClient(mc), { amount: numericAmount, orderId: moncashOrderId });
+      if (direct.ok) {
+        console.log(`[MonCash direct] Paiement créé (${mc.mode}) pour la commande ${orderId} : ${numericAmount} HTG`);
+        return res.json({ payment_url: direct.redirectUrl, expires_at: null, reference_id: orderId, provider: 'moncash_direct', mode: mc.mode });
+      }
+      console.error(`[MonCash direct] Création impossible (${(direct as any).reason}) pour la commande ${orderId}`);
+      return res.status(502).json({ error: "MonCash est momentanément indisponible. Réessayez dans un instant ou payez par carte bancaire." });
     }
   }
 
@@ -2022,7 +2026,17 @@ const payoutDeps = (): PayoutDeps => ({
     fireEmail(notifyPayoutPush(supabase, sendOneSignalPushMany, String(orderId), vendorId, amount));
   },
   onPayoutFailed: (orderId, reason) => fireEmail(notifyPayoutFailed(emailDeps(), String(orderId), reason)),
+  // MONCASH_PROVIDER=direct : les virements passent par MonCash (Transfert prépayé) et Bazik n'est jamais appelé
+  direct: moncashConfig().provider === 'direct' ? directPayout() : undefined,
 });
+let mcClientCache: { key: string; client: ReturnType<typeof createMoncashClient> } | null = null;
+function directPayout() {
+  const mc = moncashConfig();
+  const key = `${mc.mode}:${mc.clientId}`;
+  if (!mcClientCache || mcClientCache.key !== key) mcClientCache = { key, client: createMoncashClient(mc) };
+  const client = mcClientCache.client;
+  return { configured: mc.configured, receiver: (w: string) => moncashReceiver(w), transfer: (p: any) => client.transfer(p), transferStatus: (r: string) => client.transferStatus(r) };
+}
 async function executeVendorPayout(
   order: any,
   opts: { clientAmount?: any; clientFirstName?: string; clientLastName?: string } = {}
@@ -2830,6 +2844,32 @@ const referralDeps = () => ({ db: supabase!, commissionFor: referralCommissionFo
 const fireReferralCredit = (orderId: string) => { (async () => { try { const { data: o } = await supabase!.from('orders').select('*').eq('id', orderId).maybeSingle(); if (o) await creditReferralForOrder(referralDeps(), o); } catch (e: any) { console.warn('[Parrainage] gain non enregistré :', e?.message); } })(); };
 if (supabase) registerProductViewRoutes(app, { supabase, getAuthedUser });
 if (supabase) registerVendorInsightsRoutes(app, { supabase, getAuthedUser });
+// Diagnostic MonCash direct (admin) : ne déplace JAMAIS d'argent. Vérifie les clés, le solde prépayé et le format du numéro vendeur.
+app.post('/api/admin/moncash/diagnostic', express.json(), async (req, res) => {
+  const user = await adminGuard(req, res);
+  if (!user) return;
+  const mc = moncashConfig();
+  const out: any = { provider: mc.provider, mode: mc.mode, configured: mc.configured, sandboxForAll: mc.sandboxForAll, token: 'non testé', balance: null as number | null, balanceError: null as string | null, customer: null as any };
+  if (!mc.configured) { out.token = 'clés manquantes (MONCASH_CLIENT_ID / MONCASH_CLIENT_SECRET)'; return res.json(out); }
+  const client = createMoncashClient(mc);
+  try { await client.getToken(); out.token = 'ok'; } catch (e: any) { out.token = `refusé : ${String(e?.message || '').slice(0, 160)}`; return res.json(out); }
+  try { out.balance = await client.prefundedBalance(); } catch (e: any) { out.balanceError = String(e?.message || '').slice(0, 160); }
+  const raw = String(req.body?.number || '');
+  if (raw) {
+    const w8 = normalizeMoncashNumber(raw);
+    if (!w8) out.customer = { error: 'Numéro invalide (8 chiffres attendus).' };
+    else {
+      const tries: Record<string, any> = {};
+      for (const [label, account] of [['avec_509', `509${w8}`], ['8_chiffres', w8]] as const) {
+        try { const st = await client.customerStatus(account); tries[label] = st ? { ok: true, type: st.type ?? null, status: st.status ?? null } : { ok: false, error: 'compte introuvable' }; }
+        catch (e: any) { tries[label] = { ok: false, error: String(e?.message || '').slice(0, 120) }; }
+      }
+      out.customer = { envoye_aux_vendeurs: moncashReceiver(w8).length === 11 ? 'avec_509' : '8_chiffres', ...tries };
+    }
+  }
+  res.set('Cache-Control', 'no-store');
+  return res.json(out);
+});
 if (supabase) registerReferralRoutes(app, { supabase, getAuthedUser, guard: adminGuard, commissionFor: referralCommissionFor });
 if (supabase) registerUnsubscribeRoutes(app, { supabase, secret: unsubscribeSecret });
 
@@ -3255,7 +3295,13 @@ async function runCampaign(task: string) {
   if (task === 'vendor-summary') return runVendorSummary(supabase, sendOneSignalPushMany);
   if (task === 'referral-sweep') return sweepReferralEarnings(referralDeps());
   if (task === 'delivery-reminder') return runDeliveryReminder(supabase, sendOneSignalPushMany);
-  if (task === 'escrow-release') return runEscrowAutoRelease({ db: supabase, send: sendOneSignalPushMany, payout: (order: any) => executeVendorPayout(order) });
+  if (task === 'escrow-release') {
+    const r: any = await runEscrowAutoRelease({ db: supabase, send: sendOneSignalPushMany, payout: (order: any) => executeVendorPayout(order) });
+    if (moncashConfig().provider === 'direct') {
+      try { r.directReconciled = await reconcileDirectPayouts(payoutDeps()); } catch (e: any) { console.warn('[MonCash direct] vérification des virements :', e?.message); }
+    }
+    return r;
+  }
   if (task === 'indexnow') return runIndexNow(supabase, false);
   if (task === 'indexnow-all') return runIndexNow(supabase, true);
   throw new Error('Tâche inconnue');

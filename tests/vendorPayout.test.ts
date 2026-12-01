@@ -1,6 +1,6 @@
 // Virement automatique vers le vendeur : tout est simulé (faux Bazik, fausse base) — aucun argent réel ne bouge.
 import assert from 'node:assert/strict';
-import { executeVendorPayout, handleTransferEvent, type PayoutDeps } from '../server/vendorPayout';
+import { executeVendorPayout, handleTransferEvent, reconcileDirectPayouts, type PayoutDeps } from '../server/vendorPayout';
 import { normalizeMoncashNumber } from '../server/moncash';
 
 class Q {
@@ -19,7 +19,7 @@ class Q {
     if (this.mode === 'update') { const h = hit(); h.forEach(r => Object.assign(r, this.values)); return { data: this.returning ? h.map(r => ({ ...r })) : null, error: null }; }
     if (this.mode === 'delete') { const h = hit(); this.db.t[this.table] = rows.filter(r => !h.includes(r)); return { data: null, error: null }; }
     if (this.table === 'payouts' && rows.some(r => r.reference === this.values.reference)) return { data: null, error: { code: '23505', message: 'duplicate key' } };
-    rows.push({ ...this.values }); return { data: null, error: null };
+    rows.push({ created_at: new Date().toISOString(), ...this.values }); return { data: null, error: null };
   }
   maybeSingle() { return this.exec().then((r: any) => ({ data: Array.isArray(r.data) ? (r.data[0] ?? null) : r.data, error: r.error })); }
   then(a: any, b: any) { return this.exec().then(a, b); }
@@ -148,6 +148,73 @@ const order = (w: any) => ({ ...w.order() });
     assert.equal((await handleTransferEvent(w.deps, { type: 'transfer.succeeded' })).status, 400);
     assert.equal((await handleTransferEvent(w.deps, { type: 'transfer.succeeded', referenceId: 'PAY_VENDOR_inconnue' })).status, 200);
     assert.equal(w.wallet().available_balance, 100); assert.equal(w.credited.length, 0);
+  });
+  // ---------- MonCash direct : Bazik totalement débranché ----------
+  console.log('virement vendeur — MonCash direct (faux MonCash, Bazik jamais appelé)');
+  type Out = any;
+  const withDirect = (w: ReturnType<typeof world>, o: { out?: Out; status?: string; configured?: boolean } = {}) => {
+    const sent: any[] = []; const statusCalls: string[] = [];
+    const cfg = { out: o.out ?? { kind: 'sent', transactionId: 'MC-77' }, status: o.status ?? 'error' };
+    w.deps.direct = {
+      configured: o.configured !== false, receiver: (x: string) => `509${x}`,
+      transfer: async p => { sent.push(p); return cfg.out; },
+      transferStatus: async r => { statusCalls.push(r); return cfg.status as any; },
+    };
+    return { sent, statusCalls, cfg };
+  };
+  await t('succès direct : virement synchrone, crédit immédiat, Bazik jamais appelé', async () => {
+    const w = world({ env: {} }); const d = withDirect(w);
+    const r = await executeVendorPayout(w.deps, order(w));
+    assert.equal(r.status, 200); assert.equal(r.body.provider, 'moncash_direct'); assert.equal(w.calls.length, 0);
+    assert.deepEqual(d.sent.map(x => [x.amount, x.receiver, x.reference]), [[900, '50937123456', `PAY_VENDOR_${OID}`]]);
+    assert.equal(w.order().vendor_credited, true); assert.deepEqual([w.wallet().pending_balance, w.wallet().available_balance], [0, 1000]);
+    assert.equal(w.db.t.payouts[0].status, 'paid'); assert.ok(w.db.t.payouts[0].paid_at);
+    assert.equal(w.credited.length, 1); assert.equal(w.sent.length, 1); assert.match(w.db.t.vendor_wallet_transactions[0].description, /MC-77/);
+    assert.equal((await executeVendorPayout(w.deps, order(w))).status, 409); assert.equal(d.sent.length, 1); // pas de double virement
+  });
+  await t('direct : solde prépayé insuffisant (403) ou refus (400) : rien d\'envoyé, verrou libéré, relance possible', async () => {
+    const w = world({ env: {} }); const d = withDirect(w, { out: { kind: 'rejected', status: 403, reason: 'Maximum Account Balance' } });
+    const r = await executeVendorPayout(w.deps, order(w));
+    assert.equal(r.status, 402); assert.match(r.body.error, /solde prépayé MonCash/); assert.equal(w.db.t.payouts.length, 0); assert.equal(w.order().vendor_credited, false);
+    d.cfg.out = { kind: 'rejected', status: 400, reason: 'receiver invalide' };
+    const r2 = await executeVendorPayout(w.deps, order(w)); assert.equal(r2.status, 502); assert.match(r2.body.error, /refusé/); assert.equal(w.db.t.payouts.length, 0);
+    d.cfg.out = { kind: 'sent', transactionId: 'MC-1' }; assert.equal((await executeVendorPayout(w.deps, order(w))).status, 200);
+  });
+  await t('direct : réponse perdue puis MonCash confirme « successful » → crédité une seule fois', async () => {
+    const w = world({ env: {} }); const d = withDirect(w, { out: { kind: 'unknown', reason: 'réseau coupé' }, status: 'successful' });
+    const r = await executeVendorPayout(w.deps, order(w));
+    assert.equal(r.status, 200); assert.deepEqual(d.statusCalls, [`PAY_VENDOR_${OID}`]); assert.equal(w.wallet().available_balance, 1000); assert.equal(w.credited.length, 1);
+  });
+  await t('direct : réponse perdue puis MonCash ne connaît pas le virement → verrou libéré, relance possible', async () => {
+    const w = world({ env: {} }); withDirect(w, { out: { kind: 'unknown', reason: 'HTTP 502' }, status: 'not_found' });
+    const r = await executeVendorPayout(w.deps, order(w));
+    assert.equal(r.status, 502); assert.equal(w.db.t.payouts.length, 0); assert.equal(w.order().vendor_credited, false);
+  });
+  await t('direct : doute persistant → verrou GARDÉ (jamais de second envoi), puis la vérification automatique tranche', async () => {
+    const w = world({ env: {} }); const d = withDirect(w, { out: { kind: 'unknown', reason: 'délai dépassé' }, status: 'pending' });
+    const r = await executeVendorPayout(w.deps, order(w));
+    assert.equal(r.status, 202); assert.equal(r.body.status, 'pending'); assert.equal(w.db.t.payouts.length, 1); assert.equal(w.order().vendor_credited, false);
+    assert.equal((await executeVendorPayout(w.deps, order(w))).status, 409); assert.equal(d.sent.length, 1);
+    const created = new Date(w.db.t.payouts[0].created_at ?? Date.now());
+    w.db.t.payouts[0].created_at = new Date(Date.now() - 5 * 60000).toISOString();
+    const early = await reconcileDirectPayouts(w.deps); assert.deepEqual(early, { checked: 1, credited: 0, released: 0 }); // toujours « pending » : on attend
+    d.cfg.status = 'successful';
+    const done = await reconcileDirectPayouts(w.deps); assert.deepEqual(done, { checked: 1, credited: 1, released: 0 });
+    assert.equal(w.order().vendor_credited, true); assert.equal(w.wallet().available_balance, 1000); assert.equal(w.db.t.payouts[0].status, 'paid');
+    const again = await reconcileDirectPayouts(w.deps); assert.equal(again.credited, 0); void created;
+  });
+  await t('vérification automatique : « inconnu » chez MonCash depuis plus de 10 min → verrou libéré ; trop récent → on attend', async () => {
+    const w = world({ env: {} }); const d = withDirect(w, { out: { kind: 'unknown', reason: 'x' }, status: 'pending' });
+    await executeVendorPayout(w.deps, order(w)); d.cfg.status = 'not_found';
+    w.db.t.payouts[0].created_at = new Date(Date.now() - 5 * 60000).toISOString();
+    assert.deepEqual(await reconcileDirectPayouts(w.deps), { checked: 1, credited: 0, released: 0 }); assert.equal(w.db.t.payouts.length, 1);
+    w.db.t.payouts[0].created_at = new Date(Date.now() - 20 * 60000).toISOString();
+    assert.deepEqual(await reconcileDirectPayouts(w.deps), { checked: 1, credited: 0, released: 1 }); assert.equal(w.db.t.payouts.length, 0);
+  });
+  await t('direct non configuré (clés manquantes) : refus 503, verrou libéré, rien d\'envoyé', async () => {
+    const w = world({ env: {} }); const d = withDirect(w, { configured: false });
+    const r = await executeVendorPayout(w.deps, order(w));
+    assert.equal(r.status, 503); assert.equal(d.sent.length, 0); assert.equal(w.db.t.payouts.length, 0); assert.equal(w.calls.length, 0);
   });
   console.log(`vendorPayout OK (${n})`);
 })().catch(e => { console.error(e); process.exit(1); });

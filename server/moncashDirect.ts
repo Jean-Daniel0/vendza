@@ -132,7 +132,80 @@ export function createMoncashClient(cfg: MoncashConfig, fetchImpl: FetchLike = f
     return j?.payment && typeof j.payment === 'object' ? j.payment : null;
   }
 
-  return { getToken, createPayment, retrieveOrderPayment, retrieveTransactionPayment };
+  // ---------- Virements vers les vendeurs (API « prépayée » de MonCash : /v1/Transfert) ----------
+  // Le virement est synchrone : la réponse dit tout de suite « successful ». Trois issues seulement :
+  //   sent     → l'argent est parti ;
+  //   rejected → MonCash a refusé AVANT d'envoyer (rien n'est parti : on peut relancer) ;
+  //   unknown  → réponse perdue ou ambiguë : l'argent a peut-être été envoyé, il faut redemander le statut avant toute relance.
+  async function transfer(p: { amount: number; receiver: string; desc: string; reference: string }): Promise<TransferOutcome> {
+    let token: string;
+    try { token = await getToken(); } catch (e: any) { return { kind: 'rejected', reason: String(e?.message || 'jeton refusé').slice(0, 200) }; }
+    let res: any;
+    try {
+      res = await fetchImpl(`${cfg.apiBase}/v1/Transfert`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: Math.round(Number(p.amount)), receiver: p.receiver, desc: p.desc, reference: p.reference }),
+      });
+    } catch (e: any) { return { kind: 'unknown', reason: String(e?.message || 'réseau coupé').slice(0, 200) }; }
+    const j = await readJson(res);
+    const t = j?.transfer ?? {};
+    if (res.ok) {
+      const okMsg = String(t.message ?? j?.message ?? '').trim().toLowerCase().startsWith('success');
+      if (okMsg) return { kind: 'sent', transactionId: String(t.transaction_id ?? '') };
+      return { kind: 'unknown', reason: `réponse inattendue : ${String(t.message ?? j?.message ?? j?.raw ?? '').slice(0, 120)}` };
+    }
+    if (res.status >= 400 && res.status < 500) return { kind: 'rejected', status: res.status, reason: String(j?.message || j?.error || `HTTP ${res.status}`).slice(0, 200) };
+    return { kind: 'unknown', reason: `HTTP ${res.status}` };
+  }
+
+  /** Redemande à MonCash ce qu'est devenu un virement (par notre référence). */
+  async function transferStatus(reference: string): Promise<TransferStatus> {
+    try {
+      const token = await getToken();
+      const res = await fetchImpl(`${cfg.apiBase}/v1/PrefundedTransactionStatus`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reference }),
+      });
+      if (res.status === 404) return 'not_found';
+      const j = await readJson(res);
+      const st = String(j?.transStatus ?? j?.transaction?.transStatus ?? j?.transfer?.transStatus ?? '').toLowerCase();
+      if (res.ok && st.startsWith('success')) return 'successful';
+      if (res.status === 202 || st === 'pending') return 'pending';
+      return 'error';
+    } catch { return 'error'; }
+  }
+
+  async function callGet(path: string): Promise<any> {
+    const token = await getToken();
+    const res = await fetchImpl(`${cfg.apiBase}${path}`, { method: 'GET', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+    const j = await readJson(res);
+    if (!res.ok) throw new MoncashError(`MonCash ${path} : HTTP ${res.status}`, res.status);
+    return j;
+  }
+  /** Solde prépayé du compte marchand (l'argent disponible pour payer les vendeurs). */
+  async function prefundedBalance(): Promise<number | null> {
+    const j = await callGet('/v1/PrefundedBalance');
+    const b = Number(j?.balance?.balance ?? j?.balance);
+    return Number.isFinite(b) ? b : null;
+  }
+  /** Statut d'un compte client (sans rien envoyer) : sert à vérifier le format du numéro et que le compte existe. */
+  async function customerStatus(account: string): Promise<any | null> {
+    const j = await call('/v1/CustomerStatus', { account });
+    return j?.customerStatus ?? null;
+  }
+
+  return { getToken, createPayment, retrieveOrderPayment, retrieveTransactionPayment, transfer, transferStatus, prefundedBalance, customerStatus };
+}
+
+export type TransferOutcome = { kind: 'sent'; transactionId: string } | { kind: 'rejected'; reason: string; status?: number } | { kind: 'unknown'; reason: string };
+export type TransferStatus = 'successful' | 'pending' | 'not_found' | 'error';
+
+/** Numéro du vendeur (8 chiffres) tel que MonCash le reçoit. Préfixe 509 par défaut (format du « payer » dans la doc) ; MONCASH_RECEIVER_PREFIX='' pour envoyer 8 chiffres. */
+export function moncashReceiver(wallet8: string, env: Record<string, string | undefined> = process.env): string {
+  const prefix = env.MONCASH_RECEIVER_PREFIX === undefined ? '509' : String(env.MONCASH_RECEIVER_PREFIX).trim();
+  return `${prefix}${wallet8}`;
 }
 
 export type MoncashClient = ReturnType<typeof createMoncashClient>;

@@ -15,6 +15,15 @@ export type PayoutDeps = {
   onPayoutFailed?: (orderId: string, reason: string) => void;
   apiBase?: string;
   webhookUrl?: string;
+  // MonCash direct (sans Bazik) : si présent, le virement passe ici et Bazik n'est JAMAIS appelé.
+  direct?: DirectPayout;
+};
+
+export type DirectPayout = {
+  configured: boolean;
+  receiver: (wallet8: string) => string;
+  transfer: (p: { amount: number; receiver: string; desc: string; reference: string }) => Promise<{ kind: 'sent'; transactionId: string } | { kind: 'rejected'; reason: string; status?: number } | { kind: 'unknown'; reason: string }>;
+  transferStatus: (reference: string) => Promise<'successful' | 'pending' | 'not_found' | 'error'>;
 };
 
 const BAZIK = 'https://api.bazik.io';
@@ -109,6 +118,10 @@ export async function executeVendorPayout(
       console.warn('[Bazik Pay Vendor] payouts lock insert failed (non bloquant):', lockErr.message);
     } else {
       payoutLockRef = payoutRef;
+    }
+
+    if (deps.direct) {
+      return await payViaDirect(deps, deps.direct, { order, orderId, amount, receiver: deps.direct.receiver(bazikWallet), payoutRef, lockHeld: !!payoutLockRef });
     }
 
     const secretKey = deps.env.BAZIK_SECRET_KEY || '';
@@ -211,4 +224,86 @@ export async function handleTransferEvent(deps: PayoutDeps, payload: any): Promi
     }
   }
   return { status: 200, body: 'ok' };
+}
+
+
+// ---------- MonCash direct : le virement est synchrone, pas de notification à attendre ----------
+async function finalizeDirect(deps: PayoutDeps, orderId: string, order: any, amount: number, transactionId: string) {
+  const { db } = deps;
+  const vendorId = order.vendor_id || order.vendeur_id || order.seller_id;
+  try { await db.from('payouts').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('reference', `PAY_VENDOR_${orderId}`); } catch { /* trace seulement */ }
+  if (await claimCredit(db, orderId)) {
+    deps.onCredited(String(orderId));
+    if (vendorId) {
+      deps.onPayoutSent?.(String(orderId), vendorId, amount);
+      await creditWallet(db, vendorId, String(orderId), amount,
+        `Virement MonCash confirmé — ${amount} HTG disponible${transactionId ? ` (transaction ${transactionId})` : ''}`,
+        'Virement MonCash confirmé !',
+        `Le virement MonCash de ${amount.toLocaleString('fr-FR')} HTG pour la commande ${orderId} a été crédité avec succès sur votre solde disponible.`);
+    }
+  }
+}
+
+async function payViaDirect(
+  deps: PayoutDeps, direct: DirectPayout,
+  p: { order: any; orderId: string; amount: number; receiver: string; payoutRef: string; lockHeld: boolean }
+): Promise<Result> {
+  const { db } = deps;
+  const release = () => releasePayoutLock(db, p.lockHeld ? p.payoutRef : null);
+  if (!direct.configured) {
+    await release();
+    return { status: 503, body: { error: 'MonCash direct non configuré (clés MONCASH_CLIENT_ID / MONCASH_CLIENT_SECRET manquantes) : le virement est impossible pour l\'instant.' } };
+  }
+  const out = await direct.transfer({ amount: p.amount, receiver: p.receiver, desc: `Vendza - Commande ${p.orderId}`, reference: p.payoutRef });
+  console.log(`[MonCash direct] virement ${p.payoutRef} : ${out.kind}`);
+
+  if (out.kind === 'sent') {
+    await finalizeDirect(deps, p.orderId, p.order, p.amount, out.transactionId);
+    return { status: 200, body: { success: true, status: 'succeeded', transactionId: out.transactionId || null, referenceId: p.payoutRef, provider: 'moncash_direct' } };
+  }
+  if (out.kind === 'rejected') {
+    await release(); // refusé avant envoi : rien n'est parti, on peut relancer
+    const msg = out.status === 403
+      ? "Le solde prépayé MonCash est insuffisant (ou plafond atteint) : rechargez le compte marchand MonCash, puis relancez. Le virement n'a pas été envoyé."
+      : `MonCash a refusé le virement : ${out.reason}. Le virement n'a pas été envoyé.`;
+    return { status: out.status === 403 ? 402 : 502, body: { error: msg } };
+  }
+  // Doute (réponse perdue) : l'argent est peut-être parti. On redemande à MonCash avant de décider quoi que ce soit.
+  const st = await direct.transferStatus(p.payoutRef);
+  if (st === 'successful') {
+    await finalizeDirect(deps, p.orderId, p.order, p.amount, '');
+    return { status: 200, body: { success: true, status: 'succeeded', referenceId: p.payoutRef, provider: 'moncash_direct' } };
+  }
+  if (st === 'not_found') {
+    await release();
+    return { status: 502, body: { error: "Le virement n'a pas été envoyé (MonCash ne le connaît pas). Vous pouvez relancer." } };
+  }
+  // Toujours incertain : on garde le verrou (aucun second envoi possible) ; la vérification automatique tranchera.
+  return { status: 202, body: { success: true, status: 'pending', referenceId: p.payoutRef, message: 'Virement en cours de vérification chez MonCash.' } };
+}
+
+/**
+ * Tranche les virements directs restés dans le doute (verrou « pending » sans crédit) : on demande à MonCash.
+ * Réussi → crédit ; inconnu de MonCash après 10 minutes → verrou libéré pour relancer ; sinon on attend.
+ */
+export async function reconcileDirectPayouts(deps: PayoutDeps, now = new Date(), olderThanMs = 3 * 60000, giveUpAfterMs = 10 * 60000) {
+  const { db, direct } = deps;
+  const out = { checked: 0, credited: 0, released: 0 };
+  if (!direct || !direct.configured) return out;
+  const { data: rows } = await db.from('payouts').select('reference, amount, created_at').eq('status', 'pending');
+  for (const row of (rows || []) as any[]) {
+    const ref = String(row.reference || '');
+    if (!ref.startsWith('PAY_VENDOR_')) continue;
+    const age = now.getTime() - new Date(row.created_at).getTime();
+    if (age < olderThanMs) continue;
+    const orderId = ref.replace('PAY_VENDOR_', '');
+    const { data: order } = await db.from('orders').select('*').eq('id', orderId).maybeSingle();
+    if (!order) continue;
+    out.checked++;
+    if (order.vendor_credited === true) { await db.from('payouts').update({ status: 'paid', paid_at: now.toISOString() }).eq('reference', ref); continue; }
+    const st = await direct.transferStatus(ref);
+    if (st === 'successful') { await finalizeDirect(deps, orderId, order, Math.round(Number(row.amount) || 0), ''); out.credited++; }
+    else if (st === 'not_found' && age >= giveUpAfterMs) { await releasePayoutLock(db, ref); out.released++; }
+  }
+  return out;
 }

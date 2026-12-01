@@ -20,6 +20,49 @@ const htg = (n: number) => `${Math.round(n).toLocaleString('fr-FR')} HTG`;
 const usd = (n: number) => `${n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $ USD`;
 const day = (d: string | null) => (d ? new Date(d).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '');
 
+function MoncashTest() {
+  const [number, setNumber] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const run = async () => {
+    setBusy(true); setErr(''); setRes(null);
+    try {
+      const r = await apiFetchAuthed('/api/admin/moncash/diagnostic', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number }), signal: AbortSignal.timeout(20000) });
+      if (!r.ok) throw new Error();
+      setRes(await r.json());
+    } catch { setErr('Test impossible pour le moment.'); }
+    setBusy(false);
+  };
+  const fmt = (c: any) => (c?.ok ? `compte trouvé (${c.type || '?'}, ${Array.isArray(c.status) ? c.status.join(', ') : c.status || '?'})` : `non (${c?.error || 'inconnu'})`);
+  return (
+    <section aria-label="Test MonCash" className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4 text-sm">
+      <h2 className="text-base font-bold">Tester MonCash direct</h2>
+      <p className="text-xs text-slate-500">Vérifie les clés, le solde prépayé et, si vous saisissez un numéro, que MonCash le reconnaît. Aucun argent n’est envoyé.</p>
+      <div className="flex flex-wrap gap-2">
+        <input value={number} onChange={e => setNumber(e.target.value)} inputMode="tel" placeholder="Numéro MonCash (facultatif)" className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+        <button disabled={busy} onClick={run} className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white disabled:opacity-60">{busy ? 'Test…' : 'Lancer le test'}</button>
+      </div>
+      {err && <p role="alert" className="text-red-700">{err}</p>}
+      {res && (
+        <ul className="space-y-1 text-slate-800">
+          <li>Mode : <b>{res.provider === 'direct' ? 'MonCash direct' : 'Bazik (MonCash direct non activé)'}</b> · {res.mode === 'live' ? 'RÉEL' : 'TEST (sandbox)'}</li>
+          <li>Clés : <b>{res.configured ? 'présentes' : 'manquantes'}</b> · connexion : <b>{res.token}</b></li>
+          <li>Solde prépayé : <b>{res.balance !== null ? `${Number(res.balance).toLocaleString('fr-FR')} HTG` : 'non lu'}</b>{res.balanceError ? ` (${res.balanceError})` : ''}</li>
+          {res.customer && !res.customer.error && (
+            <>
+              <li>Numéro avec 509 : {fmt(res.customer.avec_509)}</li>
+              <li>Numéro à 8 chiffres : {fmt(res.customer['8_chiffres'])}</li>
+              <li>Format utilisé pour les virements : <b>{res.customer.envoye_aux_vendeurs === 'avec_509' ? 'avec 509' : '8 chiffres'}</b></li>
+            </>
+          )}
+          {res.customer?.error && <li className="text-red-700">{res.customer.error}</li>}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export default function AdminPaymentsPage() {
   const [state, setState] = useState<'loading' | 'denied' | 'ok'>('loading');
   const [queue, setQueue] = useState<Queue | null>(null);
@@ -141,6 +184,7 @@ export default function AdminPaymentsPage() {
           </p>
         );
       })()}
+      <MoncashTest />
       {treasury && (
         <section aria-label="Trésorerie" className={`space-y-1 rounded-2xl border p-4 text-sm ${treasury.shortSoonHtg ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-slate-200 bg-white text-slate-800'}`}>
           <h2 className="text-base font-bold">Trésorerie</h2>
