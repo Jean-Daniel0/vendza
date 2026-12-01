@@ -219,24 +219,23 @@ function Founders() {
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState('');
   useEffect(() => { setD(null); getJson(`/api/admin/founders?period=${period}`).then(r => r.ok ? setD(r.j) : setErr('Impossible de charger le programme fondateurs.')); }, [period]);
   const invite = async (simulate: boolean) => {
-    if (!simulate && !window.confirm('Envoyer la notification d’invitation à tous les vendeurs non membres ? Chaque vendeur ne la reçoit qu’une fois.')) return;
+    if (!simulate && !window.confirm('Envoyer la notification d’invitation à tous les vendeurs non membres, même à ceux qui l’ont déjà reçue ?')) return;
     setBusy(true); setMsg(''); setErr('');
     const r = await getJson('/api/admin/founders/invite', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ simulate }) });
     setBusy(false);
     if (!r.ok) { setErr(r.j.error || 'Envoi impossible.'); return; }
     const j = r.j;
     setMsg(j.status === 'skipped' ? `Rien à envoyer : ${j.reason}.`
-      : `${j.status === 'simulation' ? 'Simulation : ' : 'Envoyé à '}${j.recipients} vendeur(s)${j.status === 'simulation' ? ' recevraient l’invitation' : ''}${j.alreadyInvited ? ` (${j.alreadyInvited} déjà invité(s))` : ''}.`);
+      : `${j.status === 'simulation' ? 'Simulation : ' : 'Envoyé à '}${j.recipients} vendeur(s)${j.status === 'simulation' ? ' recevraient l’invitation' : ''}.`);
   };
-  const [resendAgain, setResendAgain] = useState(false);
   const inviteEmail = async (simulate: boolean) => {
-    if (!simulate && !window.confirm(resendAgain ? 'Renvoyer l’invitation par e-mail, même aux vendeurs qui l’ont déjà reçue (promotions activées, 50 au maximum) ?' : 'Envoyer l’invitation par e-mail aux vendeurs non membres qui ont activé les promotions ? Chaque vendeur ne la reçoit qu’une fois (50 par envoi).')) return;
+    if (!simulate && !window.confirm('Envoyer l’invitation par e-mail aux vendeurs non membres qui ont activé les promotions, même à ceux qui l’ont déjà reçue (100 au maximum par envoi) ?')) return;
     setBusy(true); setMsg(''); setErr('');
-    const r = await getJson('/api/admin/founders/invite-email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ simulate, resend: resendAgain }) });
+    const r = await getJson('/api/admin/founders/invite-email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ simulate }) });
     setBusy(false);
     if (!r.ok) { setErr(r.j.error || 'Envoi impossible.'); return; }
     const j = r.j;
-    const extra = `${j.optedOut ? ` ${j.optedOut} sans promotions activées (exclus).` : ''}${j.alreadySent ? ` ${j.alreadySent} déjà invité(s).` : ''}${j.remaining ? ` Il en reste ${j.remaining} : relancez l’envoi.` : ''}`;
+    const extra = `${j.optedOut ? ` ${j.optedOut} sans promotions activées (exclus).` : ''}${j.remaining ? ` ${j.remaining} autre(s) n’ont pas reçu cet envoi (limite de 100 par clic).` : ''}`;
     setMsg(j.status === 'skipped' ? `E-mail : rien envoyé. ${j.reason}.${extra}`
       : j.status === 'simulation' ? `Simulation e-mail : ${j.recipients} vendeur(s) recevraient l’invitation.${j.emailsEnabled ? '' : ' (E-mails désactivés pour l’instant.)'}${extra}`
       : `E-mail envoyé à ${j.recipients} vendeur(s)${j.failed ? `, ${j.failed} échec(s)` : ''}.${extra}`);
@@ -272,7 +271,7 @@ function Founders() {
       </div>
       <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4 text-sm">
         <p className="font-bold">Invitation par notification</p>
-        <p className="text-xs text-slate-500">Envoyée une seule fois à chaque vendeur non membre. La simulation compte les destinataires sans rien envoyer.</p>
+        <p className="text-xs text-slate-500">Envoyée à chaque clic à tous les vendeurs non membres, même s’ils l’ont déjà reçue. La simulation compte les destinataires sans rien envoyer.</p>
         {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
         {msg && <p role="status" className="text-sm text-emerald-800">{msg}</p>}
         <div className="flex flex-wrap gap-2">
@@ -280,11 +279,7 @@ function Founders() {
           <button disabled={busy} onClick={() => invite(false)} className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white disabled:opacity-60">Envoyer l’invitation</button>
         </div>
         <p className="pt-2 font-bold">Invitation par e-mail</p>
-        <p className="text-xs text-slate-500">Seulement les vendeurs non membres qui ont activé les promotions, une seule fois chacun, avec lien de désinscription.</p>
-        <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-          <input type="checkbox" checked={resendAgain} onChange={e => setResendAgain(e.target.checked)} />
-          Renvoyer même à ceux qui l’ont déjà reçu
-        </label>
+        <p className="text-xs text-slate-500">Seulement les vendeurs non membres qui ont activé les promotions, à chaque clic même s’ils l’ont déjà reçu, avec lien de désinscription.</p>
         <div className="flex flex-wrap gap-2">
           <button disabled={busy} onClick={() => inviteEmail(true)} className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50">Simulation e-mail</button>
           <button disabled={busy} onClick={() => inviteEmail(false)} className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white disabled:opacity-60">Envoyer l’e-mail</button>

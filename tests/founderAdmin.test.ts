@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { founderCost, inviteTargets, runFounderInvite, daysLeft, parsePeriod, periodStart, INVITE_KEY, Member } from '../server/founderAdmin';
+import { founderCost, inviteTargets, runFounderInvite, daysLeft, parsePeriod, periodStart, Member } from '../server/founderAdmin';
 
 const NOW = Date.parse('2026-11-25T12:00:00Z');
 const iso = (d: number) => new Date(NOW + d * 86400000).toISOString();
@@ -53,21 +53,16 @@ function fakeDb(shops: string[], members: string[], logged: string[] = []) {
   // simulation : compte, n'envoie rien, ne réserve rien
   const sim = await runFounderInvite(db, send, { simulate: true });
   assert.deepEqual([sim.status, sim.recipients], ['simulation', 2]); assert.equal(sent.length, 0); assert.equal(db.log.size, 0);
-  // envoi réel, puis rejeu : personne ne reçoit deux fois
+  // envoi réel, puis nouveau clic : tout le monde le reçoit de nouveau
   const r1 = await runFounderInvite(db, send, { simulate: false });
   assert.deepEqual([r1.status, r1.recipients], ['sent', 2]); assert.deepEqual(sent[0], ['a', 'b']);
   const r2 = await runFounderInvite(db, send, { simulate: false });
-  assert.equal(r2.recipients, 0); assert.equal(sent.length, 1);
-  // un nouveau vendeur reçoit l'invitation, pas les anciens
-  const db2: any = fakeDb(['a', 'b', 'c'], [], [INVITE_KEY('a'), INVITE_KEY('b')]);
-  const r3 = await runFounderInvite(db2, send, { simulate: false });
-  assert.equal(r3.recipients, 1); assert.deepEqual(sent[1], ['c']); assert.equal(r3.alreadyInvited, 2);
-  // échec d'envoi : les clés sont libérées pour réessayer
+  assert.equal(r2.recipients, 2); assert.equal(sent.length, 2); assert.deepEqual(sent[1], ['a', 'b']);
+  // un échec d'envoi remonte l'erreur
   const db3: any = fakeDb(['x'], []);
   await assert.rejects(() => runFounderInvite(db3, async () => { throw new Error('boom'); }, { simulate: false }));
-  assert.equal(db3.log.size, 0);
   // 50 places prises : plus d'invitation
   const full = await runFounderInvite(fakeDb(['z'], Array.from({ length: 50 }, (_, i) => `m${i}`)) as any, send, { simulate: false });
   assert.equal(full.status, 'skipped');
-  console.log('  ✓ founderAdmin: éligibilité, simulation, envoi unique par vendeur, reprise après échec, places complètes');
+  console.log('  ✓ founderAdmin: éligibilité, simulation, renvoi à chaque clic, erreur d\'envoi remontée, places complètes');
 })();

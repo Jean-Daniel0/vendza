@@ -62,8 +62,8 @@ export const inviteTargets = (shopOwnerIds: string[], memberIds: string[]): stri
 export type PushMany = (userIds: string[], title: string, message: string, category: string) => Promise<unknown>;
 
 /**
- * Invitation unique par vendeur : la clé est réservée dans notification_log AVANT l'envoi (idempotence).
- * Simulation : compte les destinataires sans rien réserver ni envoyer.
+ * Invitation par notification : à chaque clic sur « Envoyer », tous les vendeurs non membres la reçoivent,
+ * même s'ils l'ont déjà reçue. Simulation : compte les destinataires sans rien envoyer.
  */
 export async function runFounderInvite(db: any, send: PushMany, opts: { simulate: boolean }) {
   const [{ data: shops, error: e1 }, { data: members, error: e2 }] = await Promise.all([
@@ -75,35 +75,18 @@ export async function runFounderInvite(db: any, send: PushMany, opts: { simulate
   if (memberIds.length >= FOUNDER_TOTAL) return { status: 'skipped' as const, reason: `Les ${FOUNDER_TOTAL} places sont prises`, recipients: 0, alreadyInvited: 0 };
   const targets = inviteTargets((shops || []).map((s: any) => s.vendor_id), memberIds);
   if (!targets.length) return { status: 'skipped' as const, reason: 'Aucun vendeur à inviter', recipients: 0, alreadyInvited: 0 };
-
-  const { data: done } = await db.from('notification_log').select('key').in('key', targets.map(INVITE_KEY));
-  const doneKeys = new Set((done || []).map((r: any) => r.key));
-  const fresh = targets.filter(id => !doneKeys.has(INVITE_KEY(id)));
-  const alreadyInvited = targets.length - fresh.length;
-  if (opts.simulate) return { status: 'simulation' as const, recipients: fresh.length, alreadyInvited };
-
-  const claimed: string[] = [];
-  for (const id of fresh) {
-    const { error } = await db.from('notification_log').insert({ key: INVITE_KEY(id) });
-    if (!error) claimed.push(id);
-  }
-  try {
-    for (let i = 0; i < claimed.length; i += 1000) await send(claimed.slice(i, i + 1000), INVITE_TITLE, INVITE_MESSAGE, 'promo');
-  } catch (e) {
-    // Échec d'envoi : on libère les clés pour qu'un nouvel essai soit possible
-    try { await db.from('notification_log').delete().in('key', claimed.map(INVITE_KEY)); } catch { /* journal seulement */ }
-    throw e;
-  }
-  return { status: 'sent' as const, recipients: claimed.length, alreadyInvited };
+  if (opts.simulate) return { status: 'simulation' as const, recipients: targets.length, alreadyInvited: 0 };
+  for (let i = 0; i < targets.length; i += 1000) await send(targets.slice(i, i + 1000), INVITE_TITLE, INVITE_MESSAGE, 'promo');
+  return { status: 'sent' as const, recipients: targets.length, alreadyInvited: 0 };
 }
 
-export const INVITE_EMAIL_BATCH = 50; // Resend limite le débit : on envoie par lots, un nouveau clic envoie la suite
+export const INVITE_EMAIL_BATCH = 100; // Resend limite le débit (0,6 s par e-mail) : 100 au maximum par clic
 
 /**
  * Invitation par e-mail : seulement les vendeurs non membres qui ont activé les promotions (profiles.newsletter = true),
- * une seule fois par vendeur (email_log). Simulation : compte sans rien envoyer.
+ * à chaque clic sur « Envoyer », même s'ils l'ont déjà reçu. Simulation : compte sans rien envoyer.
  */
-export async function runFounderInviteEmail(db: any, deps: EmailDeps, secret: string, opts: { simulate: boolean; batch?: number; resend?: boolean }) {
+export async function runFounderInviteEmail(db: any, deps: EmailDeps, secret: string, opts: { simulate: boolean; batch?: number }) {
   const [{ data: shops, error: e1 }, { data: members, error: e2 }] = await Promise.all([
     db.from('shops').select('vendor_id').limit(5000),
     db.from('founder_program').select('vendor_id').limit(1000),
@@ -114,17 +97,11 @@ export async function runFounderInviteEmail(db: any, deps: EmailDeps, secret: st
   const targets = inviteTargets((shops || []).map((x: any) => x.vendor_id), memberIds);
   if (!targets.length) return { status: 'skipped' as const, reason: 'Aucun vendeur à inviter', recipients: 0, remaining: 0, optedOut: 0, alreadySent: 0, emailsEnabled: !!deps.cfg };
 
-  const [{ data: profs }, { data: logged }] = await Promise.all([
-    db.from('profiles').select('id, newsletter').in('id', targets),
-    db.from('email_log').select('dedupe_key').in('dedupe_key', targets.map(id => `founder_invite:${id}`)),
-  ]);
+  const { data: profs } = await db.from('profiles').select('id, newsletter').in('id', targets);
   const consent = new Set((profs || []).filter((p: any) => p.newsletter === true).map((p: any) => p.id));
-  const sentKeys = new Set((logged || []).map((r: any) => r.dedupe_key));
   const optedOut = targets.filter(id => !consent.has(id)).length;
-  const alreadySent = targets.filter(id => consent.has(id) && sentKeys.has(`founder_invite:${id}`)).length;
-  const resend = opts.resend === true;
-  const todo = targets.filter(id => consent.has(id) && (resend || !sentKeys.has(`founder_invite:${id}`)));
-  const base = { optedOut, alreadySent: resend ? 0 : alreadySent, emailsEnabled: !!deps.cfg, resend };
+  const todo = targets.filter(id => consent.has(id));
+  const base = { optedOut, alreadySent: 0, emailsEnabled: !!deps.cfg };
   if (opts.simulate) return { status: 'simulation' as const, recipients: todo.length, remaining: 0, ...base };
   if (!deps.cfg) return { status: 'skipped' as const, reason: 'E-mails désactivés (RESEND_API_KEY et EMAIL_FROM absents)', recipients: 0, remaining: todo.length, ...base };
   if (!secret) return { status: 'skipped' as const, reason: 'Secret de désinscription absent', recipients: 0, remaining: todo.length, ...base };
@@ -132,12 +109,12 @@ export async function runFounderInviteEmail(db: any, deps: EmailDeps, secret: st
   const batch = todo.slice(0, opts.batch ?? INVITE_EMAIL_BATCH);
   const left = Math.max(0, FOUNDER_TOTAL - memberIds.length);
   let sent = 0, failed = 0;
-  const tag = resend ? `r${Date.now().toString(36)}` : '';
+  const tag = `r${Date.now().toString(36)}`; // clé unique : ni l'anti-doublon ni l'idempotence Resend ne bloquent le renvoi
   for (const id of batch) {
     const out = await sendFounderInvite(deps, id, left, unsubscribeUrl(deps.cfg.siteUrl, id, secret), tag);
     if (out === 'sent') sent++; else if (out === 'failed') failed++;
   }
-  return { status: 'sent' as const, recipients: sent, failed, remaining: resend ? 0 : todo.length - batch.length, ...base };
+  return { status: 'sent' as const, recipients: sent, failed, remaining: todo.length - batch.length, ...base };
 }
 
 type Deps = { supabase: any; guard: AdminGuard; send: PushMany; emailDeps: () => EmailDeps; unsubscribeSecret: string };
@@ -190,9 +167,8 @@ export function registerFounderAdminRoutes(app: Express, { supabase, guard, send
     const user = await guard(req, res); if (!user) return;
     const simulate = req.body?.simulate !== false;
     try {
-      const resend = req.body?.resend === true;
-      const r = await runFounderInviteEmail(supabase, emailDeps(), unsubscribeSecret, { simulate, resend });
-      await audit({ user_id: user.id, email: user.email || null, action: simulate ? 'fondateurs_email_simulation' : (resend ? 'fondateurs_email_renvoye' : 'fondateurs_email_envoye'), method: 'POST', path: `${base}/invite-email`, status: 200, ip: clientIp(req), detail: `${r.status} : ${r.recipients} destinataire(s)` });
+      const r = await runFounderInviteEmail(supabase, emailDeps(), unsubscribeSecret, { simulate });
+      await audit({ user_id: user.id, email: user.email || null, action: simulate ? 'fondateurs_email_simulation' : 'fondateurs_email_envoye', method: 'POST', path: `${base}/invite-email`, status: 200, ip: clientIp(req), detail: `${r.status} : ${r.recipients} destinataire(s)` });
       res.json(r);
     } catch { res.status(500).json({ error: 'Envoi impossible pour le moment.' }); }
   });
