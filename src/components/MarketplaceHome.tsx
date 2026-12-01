@@ -508,25 +508,13 @@ const ProductScrollCard: React.FC<{ product: Product; rating: number | null; onV
               <Store size={9} className="text-teal-600 shrink-0" />
               <span className="font-black text-teal-700 truncate">{product.vendeur}</span>
             </div>
-            {(product.vendeurPlan === 'Pro Local' || product.vendeurPlan === 'Pro National' || String(product.vendeurPlan || '').toLowerCase().includes('pro')) && (
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[8px] font-extrabold border border-emerald-200 shrink-0">
-                <EIcon name="Check" /> Vérifié
-              </span>
-            )}
-            {(product.vendeurPlan === 'Pro Local' || String(product.vendeurPlan || '').toLowerCase().replace(/_/g, ' ') === 'pro local') && (
-              <span className="inline-flex items-center shrink-0" title={`${product.vendeur} est un Vendeur vérifié (Pro Local)`}>
-                <svg className="w-3.5 h-3.5 text-blue-500 fill-current ml-0.5" viewBox="0 0 24 24">
-                  <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
-                </svg>
-              </span>
-            )}
-            {(product.vendeurPlan === 'Pro National' || String(product.vendeurPlan || '').toLowerCase().replace(/_/g, ' ') === 'pro national') && (
-              <span className="inline-flex items-center shrink-0" title={`${product.vendeur} est un Vendeur vérifié (Pro National)`}>
-                <svg className="w-3.5 h-3.5 text-amber-500 fill-current ml-0.5" viewBox="0 0 24 24">
-                  <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
-                </svg>
-              </span>
-            )}
+            {isVerifiedPlan(product.vendeurPlan) && (
+                <span className="inline-flex items-center shrink-0" title={`${product.vendeur} est un vendeur vérifié`} aria-label="Vendeur vérifié">
+                  <svg className="w-3.5 h-3.5 text-blue-500 fill-current" viewBox="0 0 24 24">
+                    <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
+                  </svg>
+                </span>
+              )}
           </div>
         </div>
       </div>
@@ -633,6 +621,8 @@ const PromoCarouselCard: React.FC<{ products: Product[]; onView: (p: Product) =>
 
 
 /* Grid Card Inner Component */
+const isVerifiedPlan = (plan: unknown) => String(plan || '').toLowerCase().includes('pro');
+
 export const ProductGridCard: React.FC<{ product: Product; rating: number | null; onView: () => void; onAdd: () => void; tauxUSD?: number; viewer?: Viewer | null }> = ({ product, rating, onView, onAdd, tauxUSD = 130, viewer }) => {
   const isColor = product.image_url && product.image_url.startsWith('#') && product.image_url.length <= 7;
   return (
@@ -667,23 +657,24 @@ export const ProductGridCard: React.FC<{ product: Product; rating: number | null
           )}
         </div>
 
-        <div className="p-3">
-          <div className="flex items-center gap-1 mb-1">
-            <span className="text-[9px] font-extrabold text-slate-400 uppercase tracking-widest">{product.cat}</span>
-            {placeLabel(product) && <span className="text-slate-200 text-[8px]">•</span>}
-            {placeLabel(product) && (
-              <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.2 rounded"><MapPin size={8} />{placeLabel(product)}</span>
-            )}
-          </div>
-          {distanceLabel(distanceToProductKm(product, viewer ?? null)) && (
-            <p className="mb-1 text-[9px] font-semibold text-slate-400" data-testid="product-distance">{distanceLabel(distanceToProductKm(product, viewer ?? null))}</p>
+        <div className="px-2.5 pt-2 pb-1.5">
+          <span className="block text-[9px] font-extrabold text-slate-400 uppercase tracking-widest leading-none">{product.cat}</span>
+          {(placeLabel(product) || distanceLabel(distanceToProductKm(product, viewer ?? null))) && (
+            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-none">
+              {placeLabel(product) && (
+                <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded"><MapPin size={8} />{placeLabel(product)}</span>
+              )}
+              {distanceLabel(distanceToProductKm(product, viewer ?? null)) && (
+                <span className="text-[9px] font-semibold text-slate-400" data-testid="product-distance">{distanceLabel(distanceToProductKm(product, viewer ?? null))}</span>
+              )}
+            </div>
           )}
 
-          <h4 className="text-xs font-bold text-slate-800 leading-snug group-hover:text-blue-500 line-clamp-2 min-h-[32px]">
+          <h4 className="mt-1 text-xs font-bold text-slate-800 leading-snug group-hover:text-blue-500 line-clamp-2">
             {product.nom}
           </h4>
 
-          <div className="flex items-center gap-1.5 mt-2 text-[10px] text-amber-500 font-bold">
+          <div className="flex items-center gap-1.5 mt-1 text-[10px] text-amber-500 font-bold">
             <div className="flex items-center gap-0.5 bg-amber-50 px-1.5 py-0.5 rounded">
               <Star size={10} fill={rating === null ? 'none' : 'currentColor'} aria-label={rating === null ? 'Pas encore noté' : undefined} />
               {rating !== null && <span>{rating}</span>}
@@ -694,21 +685,9 @@ export const ProductGridCard: React.FC<{ product: Product; rating: number | null
                 <Store size={10} className="text-teal-600 shrink-0" />
                 <span className="truncate">{product.vendeur}</span>
               </div>
-              {(product.vendeurPlan === 'Pro Local' || product.vendeurPlan === 'Pro National' || String(product.vendeurPlan || '').toLowerCase().includes('pro')) && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[8px] font-extrabold border border-emerald-200 shrink-0">
-                  <EIcon name="Check" /> Vérifié
-                </span>
-              )}
-              {(product.vendeurPlan === 'Pro Local' || String(product.vendeurPlan || '').toLowerCase().replace(/_/g, ' ') === 'pro local') && (
-                <span className="inline-flex items-center shrink-0" title={`${product.vendeur} est un Vendeur vérifié (Pro Local)`}>
-                  <svg className="w-3.5 h-3.5 text-blue-500 fill-current ml-0.5" viewBox="0 0 24 24">
-                    <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
-                  </svg>
-                </span>
-              )}
-              {(product.vendeurPlan === 'Pro National' || String(product.vendeurPlan || '').toLowerCase().replace(/_/g, ' ') === 'pro national') && (
-                <span className="inline-flex items-center shrink-0" title={`${product.vendeur} est un Vendeur vérifié (Pro National)`}>
-                  <svg className="w-3.5 h-3.5 text-amber-500 fill-current ml-0.5" viewBox="0 0 24 24">
+              {isVerifiedPlan(product.vendeurPlan) && (
+                <span className="inline-flex items-center shrink-0" title={`${product.vendeur} est un vendeur vérifié`} aria-label="Vendeur vérifié">
+                  <svg className="w-3.5 h-3.5 text-blue-500 fill-current" viewBox="0 0 24 24">
                     <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
                   </svg>
                 </span>
@@ -718,7 +697,7 @@ export const ProductGridCard: React.FC<{ product: Product; rating: number | null
         </div>
       </div>
 
-      <div className="p-3 pt-0 flex items-center justify-between gap-2 mt-auto border-t border-slate-50">
+      <div className="px-2.5 pb-2 pt-1.5 flex items-center justify-between gap-2 mt-auto border-t border-slate-50">
         <div>
           <span className="font-mono text-sm font-black text-[#2563eb]">
             {product.prix.toLocaleString('fr-FR')} <span className="text-[9px] font-sans font-medium text-slate-400">HTG</span>
