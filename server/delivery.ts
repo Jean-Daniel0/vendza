@@ -74,9 +74,10 @@ export async function assertPaymentVerified(db: Db, order: any): Promise<Result 
   if (!vp) {
     return { status: 409, body: { error: 'Paiement non vérifié par le serveur pour cette commande : versement bloqué.' } };
   }
-  // Paiement fait dans le bac à sable MonCash : aucun argent réel n'est entré, donc aucun versement ne doit sortir.
-  if (vp.payment_method === 'moncash_sandbox') {
-    return { status: 409, body: { error: 'Paiement de test (sandbox MonCash) : aucun versement possible.' } };
+  // Paiement fait dans le bac à sable MonCash : aucun argent réel n'est entré. Autorisé seulement tant que MonCash est en mode test
+  // (le virement est alors tenté et MonCash répond lui-même) ; en mode réel, un paiement de test ne libère jamais rien.
+  if (vp.payment_method === 'moncash_sandbox' && /^live$/i.test(String(process.env.MONCASH_MODE || '').trim())) {
+    return { status: 409, body: { error: 'Paiement de test (sandbox MonCash) : aucun versement possible en mode réel.' } };
   }
   const paid = Number(vp.amount) || 0;
   if (paid > 0) {
