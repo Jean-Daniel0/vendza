@@ -1133,12 +1133,13 @@ export default function App() {
           const vPlan = vInfo.plan || 'Gratuit';
           const isPaidPlan = vPlan === 'Pro Local' || vPlan === 'Pro National';
 
+          // Lieu : le vendeur d'un plan gratuit garde le lieu de son profil ; si ce profil est introuvable, on garde celui enregistré sur le produit
           const finalDept = isPaidPlan 
             ? String(originDept || vInfo.departement || '').trim() 
-            : String(vInfo.departement || '').trim();
+            : String(vInfo.departement || originDept || '').trim();
           const finalCommune = isPaidPlan 
             ? String(originCity || vInfo.commune || '').trim() 
-            : String(vInfo.commune || '').trim();
+            : String(vInfo.commune || originCity || '').trim();
 
           const originFeatures = { ...(p.caracteristiques || p.features || {}) };
           if (!isPaidPlan) {
