@@ -1618,6 +1618,7 @@ app.post('/api/bazik/create-payment', async (req, res) => {
       }
       const adminCaller = mc.mode === 'live' || mc.sandboxForAll ? false : await isAdminRequest(req);
       if (!shouldUseDirect({ provider: mc.provider, mode: mc.mode, isAdmin: adminCaller, isSubscription, sandboxForAll: mc.sandboxForAll })) {
+        console.warn(`[MonCash direct] Refusé : mode ${mc.mode} réservé à l'admin (MONCASH_SANDBOX_FOR_ALL non activé) — commande ${orderId}`);
         return res.status(503).json({ error: "MonCash est en phase de test et n'est pas encore ouvert aux clients. Payez par carte bancaire." });
       }
       const moncashOrderId = makeMoncashOrderId(String(orderId));

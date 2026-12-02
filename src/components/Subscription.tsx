@@ -1,3 +1,4 @@
+import { PayError, payAlertMessage } from '../lib/payError';
 import React, { useState, useEffect } from 'react';
 import { CreditCard, Check, ShieldCheck, Ticket, DollarSign, Sparkles, Loader2, RefreshCw, Smartphone } from 'lucide-react';
 import { UserProfile } from '../types';
@@ -156,7 +157,8 @@ export const Subscription: React.FC<SubscriptionProps> = ({
         throw new Error("Votre session a expiré. Reconnectez-vous puis réessayez.");
       }
       if (!response.ok) {
-        throw new Error("Erreur de création de session MonCashConnect");
+        const errData = await response.json().catch(() => ({}));
+        throw (errData.error ? new PayError(String(errData.error)) : new Error("Erreur de création de session MonCash"));
       }
 
       const resData = await response.json();
@@ -170,7 +172,7 @@ export const Subscription: React.FC<SubscriptionProps> = ({
       window.location.href = actualUrl;
     } catch (err: any) {
       setLoadingPayment(null);
-      console.error('[MonCash]', err); alert("Le paiement MonCash est momentanément indisponible. Réessayez dans un instant.");
+      console.error('[MonCash]', err); alert(payAlertMessage(err, "Le paiement MonCash est momentanément indisponible. Réessayez dans un instant."));
     }
   };
 

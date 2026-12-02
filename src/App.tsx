@@ -48,6 +48,7 @@ import { apiFetchAuthed } from './lib/api';
 import { withProductTagOnFirstMessage } from './lib/chatText';
 
 import { EIcon } from './components/EIcon';
+import { PayError, payAlertMessage } from './lib/payError';
 // Predefined live states empty to welcome live database content only
 const INITIAL_MESSAGES: Message[] = [];
 const INITIAL_ORDERS: Order[] = [];
@@ -2345,7 +2346,7 @@ export default function App() {
 
         if (!response.ok) {
           const errData = await response.json().catch(() => ({}));
-          throw new Error(errData.error || "Impossible d'initier le paiement via l'API Bazik.");
+          throw (errData.error ? new PayError(String(errData.error)) : new Error("Impossible d'initier le paiement."));
         }
 
         const data = await response.json();
@@ -2360,7 +2361,7 @@ export default function App() {
       } catch (err: any) {
         setIsRedirectingToMonCash(false);
         console.error("[MonCash Instant Checkout Error]", err.message);
-        console.error('[MonCash]', err); alert("Le paiement MonCash est momentanément indisponible. Réessayez dans un instant.");
+        console.error('[MonCash]', err); alert(payAlertMessage(err, "Le paiement MonCash est momentanément indisponible. Réessayez dans un instant."));
       }
     }
   };
@@ -2734,7 +2735,7 @@ export default function App() {
 
         if (!response.ok) {
           const errData = await response.json().catch(() => ({}));
-          throw new Error(errData.error || "Erreur de communication avec le serveur Bazik.");
+          throw (errData.error ? new PayError(String(errData.error)) : new Error("Erreur de communication avec le serveur."));
         }
 
         const data = await response.json();
@@ -2749,7 +2750,7 @@ export default function App() {
       } catch (err: any) {
         setIsRedirectingToMonCash(false);
         console.error("[MonCash Connect Error]", err.message);
-        console.error('[MonCash]', err); alert("Le paiement MonCash est momentanément indisponible. Réessayez dans un instant.");
+        console.error('[MonCash]', err); alert(payAlertMessage(err, "Le paiement MonCash est momentanément indisponible. Réessayez dans un instant."));
       }
     }
   };

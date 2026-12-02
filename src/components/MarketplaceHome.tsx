@@ -357,7 +357,7 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
                 </div>
                 <div className="flex gap-4 overflow-x-auto pb-3 pl-1 -ml-1 scrollbar-none">
                   {trendsProducts.map(p => (
-                    <ProductScrollCard key={p.id} product={p} rating={getProductRating(p)} onView={() => viewProduct(p)} onAdd={() => onAddToCart(p)} tauxUSD={tauxUSD} />
+                    <ProductScrollCard key={p.id} product={p} rating={getProductRating(p)} onView={() => viewProduct(p)} onAdd={() => onAddToCart(p)} tauxUSD={tauxUSD} viewer={viewer} />
                   ))}
                 </div>
               </section>
@@ -460,7 +460,7 @@ export const MarketplaceHome: React.FC<MarketplaceHomeProps> = ({
 };
 
 /* Mini Scroll Card Inner Component */
-const ProductScrollCard: React.FC<{ product: Product; rating: number | null; onView: () => void; onAdd: () => void; tauxUSD?: number }> = ({ product, rating, onView, onAdd, tauxUSD = 130 }) => {
+export const ProductScrollCard: React.FC<{ product: Product; rating: number | null; onView: () => void; onAdd: () => void; tauxUSD?: number; viewer?: Viewer | null }> = ({ product, rating, onView, onAdd, tauxUSD = 130, viewer }) => {
   const isColor = product.image_url && product.image_url.startsWith('#') && product.image_url.length <= 7;
   return (
     <div className="flex-none w-[140px] bg-white border border-slate-100 rounded-xl overflow-hidden shadow-xs hover:border-blue-400 transition-all group flex flex-col justify-between">
@@ -495,7 +495,17 @@ const ProductScrollCard: React.FC<{ product: Product; rating: number | null; onV
         </div>
 
         <div className="p-2.5">
-          <span className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider block mb-0.5">{product.cat}</span>
+          <span className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider block mb-0.5 leading-none">{product.cat}</span>
+          {(placeLabel(product) || distanceLabel(distanceToProductKm(product, viewer ?? null))) && (
+            <div className="mb-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 leading-none">
+              {placeLabel(product) && (
+                <span className="inline-flex max-w-full items-center gap-0.5 rounded bg-emerald-50 px-1 py-0.5 text-[8.5px] font-bold text-emerald-600"><MapPin size={8} className="shrink-0" /><span className="truncate">{placeLabel(product)}</span></span>
+              )}
+              {distanceLabel(distanceToProductKm(product, viewer ?? null)) && (
+                <span className="text-[8.5px] font-semibold text-slate-400">{distanceLabel(distanceToProductKm(product, viewer ?? null))}</span>
+              )}
+            </div>
+          )}
           <h4 className="text-[11px] font-bold text-slate-800 leading-snug group-hover:text-blue-600 line-clamp-2 min-h-[30px]">
             {product.nom}
           </h4>
