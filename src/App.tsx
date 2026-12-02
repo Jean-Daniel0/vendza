@@ -2948,12 +2948,12 @@ export default function App() {
             "Livraison validée !",
             payoutOk
               ? "L'acheteur a confirmé la réception. Le virement vers votre compte MonCash est en cours."
-              : "L'acheteur a confirmé la réception. Votre virement est en attente : vérifiez votre numéro MonCash.",
+              : `L'acheteur a confirmé la réception. Votre virement n'est pas parti : ${data.payout?.error || 'vérifiez votre numéro MonCash.'}`,
             'order'
           );
           await supabase.from('platform_messages').insert({
             title: 'Livraison validée !',
-            message: `La livraison de la commande ${orderId} a été confirmée par l'acheteur. ${payoutOk ? 'Le virement MonCash est en cours.' : 'Le virement est en attente : vérifiez que votre numéro MonCash est configuré.'}`,
+            message: `La livraison de la commande ${orderId} a été confirmée par l'acheteur. ${payoutOk ? 'Le virement MonCash est en cours.' : `Le virement n'est pas parti : ${data.payout?.error || 'vérifiez que votre numéro MonCash est configuré.'}`}`,
             audience: vendorId,
             is_active: true
           });
@@ -2971,7 +2971,7 @@ export default function App() {
         success: true,
         message: payoutOk
           ? "Réception confirmée. Le virement MonCash vers le vendeur est en cours."
-          : "Réception confirmée. Le virement au vendeur est en attente de traitement."
+          : `Réception confirmée, la commande est validée. Le virement au vendeur n'a pas pu partir : ${data.payout?.error || 'il est en attente de traitement.'}`
       };
     } catch (err: any) {
       return { success: false, message: err?.message || "Erreur réseau." };

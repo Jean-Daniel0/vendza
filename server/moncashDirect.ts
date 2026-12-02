@@ -30,7 +30,8 @@ export function moncashConfig(env: Env = process.env): MoncashConfig {
   const host = mode === 'live' ? 'https://moncashbutton.digicelgroup.com' : 'https://sandbox.moncashbutton.digicelgroup.com';
   const clientId = String(env.MONCASH_CLIENT_ID || '').trim();
   const clientSecret = String(env.MONCASH_CLIENT_SECRET || '').trim();
-  const sandboxForAll = /^(1|true|oui|yes)$/i.test(String(env.MONCASH_SANDBOX_FOR_ALL || '').trim());
+  // Ouvert à tous par défaut en sandbox (phase de test) ; MONCASH_SANDBOX_FOR_ALL=false le réserve à l'admin. En mode live, sans objet.
+  const sandboxForAll = !/^(0|false|non|no)$/i.test(String(env.MONCASH_SANDBOX_FOR_ALL || '').trim());
   return { provider, mode, apiBase: `${host}/Api`, gatewayBase: `${host}/Moncash-middleware`, clientId, clientSecret, configured: !!(clientId && clientSecret), sandboxForAll };
 }
 
@@ -38,7 +39,7 @@ export function moncashConfig(env: Env = process.env): MoncashConfig {
  * Qui passe par MonCash direct ?
  *  - provider 'bazik'  → personne ;
  *  - sandbox           → l'admin seulement (un faux paiement ne doit jamais créer une vraie commande pour un client),
- *                        sauf si MONCASH_SANDBOX_FOR_ALL est activé (phase de test sans vrais clients : tout le monde, secours Bazik inclus) ;
+ *                        sauf par défaut (MONCASH_SANDBOX_FOR_ALL non désactivé) : phase de test sans vrais clients, tout le monde passe par le sandbox MonCash ;
  *  - live              → tout le monde ;
  *  - abonnements       → toujours Bazik pour l'instant.
  */
