@@ -18,6 +18,7 @@ import { registerSeoRoutes, runIndexNow } from './server/seoRoutes';
 import { registerSellerexRoutes, sellerexHostMiddleware } from './server/sellerexRoutes';
 import { registerSellerexOAuth } from './server/sellerexOAuth';
 import { registerPartnerDprinting } from './server/partnerDprinting';
+import { dispatchPodOrders } from './server/podDispatch';
 import { registerAdminPaymentsRoutes } from './server/adminPayments';
 import { createAdminGuard, auditMiddleware, classifyAdminPath, adminHeaders, isValidAdminSlug } from './server/adminSecurity';
 import { registerAdminRoutes } from './server/adminRoutes';
@@ -2835,6 +2836,8 @@ app.use(['/api/admin', '/api/sellerex/admin'], auditMiddleware(async (row) => { 
 if (supabase) registerSellerexRoutes(app, { supabase, getAuthedUser, adminGuard });
 if (supabase) registerSellerexOAuth(app, { supabase, getAuthedUser });
 if (supabase) registerPartnerDprinting(app, { supabase });
+// Transmission des commandes payées à Dprinting (inactive tant que DPRINTING_OAUTH_SECRET n'est pas défini)
+if (supabase) setInterval(() => { dispatchPodOrders({ db: supabase }).catch(e => console.error('[Dprinting commandes]', e?.message)); }, 60_000);
 if (supabase) registerAdminRoutes(app, { supabase, guard: adminGuard });
 if (supabase) registerFounderAdminRoutes(app, { supabase, guard: adminGuard, send: (ids, t, m, c) => sendOneSignalPushMany(ids, t, m, c), emailDeps, unsubscribeSecret });
 // Parrainage : commission réellement due à Vendza sur une commande (même calcul que le versement vendeur)
