@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import PodSection from './PodSection';
 import WholesalerSection from './WholesalerSection';
+import ConnectPartner, { readPartnerRequest } from './ConnectPartner';
 
 type Tab = 'pod' | 'wholesaler';
 const MAIN_SITE = 'https://www.vendza.store';
@@ -42,6 +43,7 @@ export default function SellerexApp() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [tab, setTab] = useState<Tab>('pod');
+  const partnerRequest = readPartnerRequest(window.location.search); // demande « Se connecter avec Vendza » d'un partenaire
 
   useEffect(() => {
     document.title = 'Sellerex | Vendza';
@@ -84,6 +86,8 @@ export default function SellerexApp() {
           </div>
         ) : !signedIn ? (
           <LoginForm />
+        ) : partnerRequest ? (
+          <ConnectPartner request={partnerRequest} />
         ) : (
           <>
             <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Sections">
