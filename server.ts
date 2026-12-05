@@ -17,6 +17,7 @@ import { resolveShippingFee, firstOrderShippingSubsidy } from './src/lib/shippin
 import { registerSeoRoutes, runIndexNow } from './server/seoRoutes';
 import { registerSellerexRoutes, sellerexHostMiddleware } from './server/sellerexRoutes';
 import { registerSellerexOAuth } from './server/sellerexOAuth';
+import { registerPartnerDprinting } from './server/partnerDprinting';
 import { registerAdminPaymentsRoutes } from './server/adminPayments';
 import { createAdminGuard, auditMiddleware, classifyAdminPath, adminHeaders, isValidAdminSlug } from './server/adminSecurity';
 import { registerAdminRoutes } from './server/adminRoutes';
@@ -2833,6 +2834,7 @@ app.use((req, res, next) => {
 app.use(['/api/admin', '/api/sellerex/admin'], auditMiddleware(async (row) => { if (supabase) await supabase.from('admin_audit_log').insert([row]); }));
 if (supabase) registerSellerexRoutes(app, { supabase, getAuthedUser, adminGuard });
 if (supabase) registerSellerexOAuth(app, { supabase, getAuthedUser });
+if (supabase) registerPartnerDprinting(app, { supabase });
 if (supabase) registerAdminRoutes(app, { supabase, guard: adminGuard });
 if (supabase) registerFounderAdminRoutes(app, { supabase, guard: adminGuard, send: (ids, t, m, c) => sendOneSignalPushMany(ids, t, m, c), emailDeps, unsubscribeSecret });
 // Parrainage : commission réellement due à Vendza sur une commande (même calcul que le versement vendeur)
