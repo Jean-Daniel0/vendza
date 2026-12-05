@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { LogoLoader } from '../components/LogoLoader';
 import { apiFetchAuthed } from '../lib/api';
 
-type Provider = { id: string; slug: string; name: string; description: string | null; auth_type: 'api_key' | 'oauth'; status: 'coming_soon' | 'active' };
+type Provider = { id: string; slug: string; name: string; description: string | null; auth_type: 'api_key' | 'oauth'; status: 'coming_soon' | 'active'; connect_url?: string | null };
 type Connection = { id: string; status: string; secret_hint: string | null; provider: { slug: string; name: string } | null };
 
 // Logos des fournisseurs (fichiers du dossier public/images)
@@ -64,7 +64,8 @@ export default function PodSection() {
       {providers.length === 0 && <p className="text-sm text-slate-500">Aucun fournisseur pour le moment.</p>}
       {providers.map(p => {
         const conn = connections.find(c => c.provider?.slug === p.slug);
-        const ready = p.status === 'active' && p.auth_type === 'api_key';
+        const partner = p.connect_url || null; // connexion via le site du fournisseur (compte Vendza, sans clé)
+        const ready = !partner && p.status === 'active' && p.auth_type === 'api_key';
         return (
           <article key={p.id} className="rounded-2xl border border-slate-200 bg-white p-4">
             <div className="flex items-start justify-between gap-3">
@@ -76,13 +77,18 @@ export default function PodSection() {
                 {p.description && <p className="mt-0.5 text-sm text-slate-600">{p.description}</p>}
               </div>
               {conn ? <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">Connecté</span>
-                : !ready ? <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">Bientôt</span> : null}
+                : !ready && !partner ? <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">Bientôt</span> : null}
             </div>
 
             {conn ? (
               <div className="mt-3 flex items-center justify-between text-sm">
                 <span className="text-slate-500">Clé {conn.secret_hint || '••••'}</span>
                 <button className="font-semibold text-red-600 underline" onClick={() => disconnect(p.slug)}>Déconnecter</button>
+              </div>
+            ) : partner ? (
+              <div className="mt-3">
+                <a href={partner} className="inline-block rounded-xl bg-teal-700 px-4 py-2 text-sm font-bold text-white">Connecter avec {p.name}</a>
+                <p className="mt-2 text-xs text-slate-500">Vous serez redirigé vers {p.name}, puis ramené ici pour autoriser la connexion. Identité vérifiée et forfait Pro local ou Pro national requis.</p>
               </div>
             ) : ready ? (
               openSlug === p.slug ? (

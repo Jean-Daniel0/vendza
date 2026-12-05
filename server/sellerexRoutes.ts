@@ -1,5 +1,6 @@
 // Routes Sellerex : fournisseurs POD (connexion par clé API chiffrée) et inscription grossiste.
 // Même origine uniquement (aucun en-tête CORS). Tout est derrière SELLEREX_ENABLED, sauf /config.
+import { loadOAuthClients, partnerConnectUrl } from './sellerexOAuth';
 import crypto from 'node:crypto';
 import type { Express, Request, Response, NextFunction } from 'express';
 import {
@@ -66,7 +67,10 @@ export function registerSellerexRoutes(app: Express, { supabase, getAuthedUser, 
       .from('pod_providers').select('id, slug, name, description, auth_type, status')
       .neq('status', 'disabled').order('name');
     if (error) return res.status(500).json({ error: 'Impossible de charger les fournisseurs.' });
-    res.json({ providers: data || [] });
+    const clients = loadOAuthClients();
+    // Fournisseurs « partenaires » : la connexion se fait en passant par leur site (lien fourni par le serveur, jamais saisi par le navigateur).
+    const providers = (data || []).map(p => ({ ...p, connect_url: partnerConnectUrl(clients[p.slug]) }));
+    res.json({ providers });
   });
 
   app.get(`${base}/connections`, async (req, res) => {

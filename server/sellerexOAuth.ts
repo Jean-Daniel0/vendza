@@ -21,6 +21,11 @@ export function loadOAuthClients(env: Record<string, string | undefined> = proce
   return out;
 }
 
+/** Adresse « Connecter » d'un partenaire, déduite de sa première adresse de retour (même site). */
+export function partnerConnectUrl(client: OAuthClient | undefined): string | null {
+  try { return client ? `${new URL(client.redirectUris[0]).origin}/auth/vendza/start` : null; } catch { return null; }
+}
+
 export const sha256Base64Url = (v: string): string => crypto.createHash('sha256').update(v).digest('base64url');
 
 export function safeEqual(a: string, b: string): boolean {

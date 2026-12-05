@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
   loadOAuthClients, sha256Base64Url, pkceMatches, checkEligibility, validateAuthorizeRequest, buildRedirect,
-  safeEqual, isValidVerifier, isValidChallenge, isValidState, registerSellerexOAuth,
-} from '../server/sellerexOAuth';
+  safeEqual, isValidVerifier, isValidChallenge, isValidState, registerSellerexOAuth, partnerConnectUrl } from '../server/sellerexOAuth';
 
 const SECRET = 'x'.repeat(40);
 const URI = 'https://dprinting.onrender.com/auth/vendza/callback';
@@ -140,5 +139,7 @@ async function call(routes: Record<string, any[]>, path: string, body: any, ip =
   profiles.v1.plan_expires_at = '2026-01-01T00:00:00Z';
   const late = await call(routes, T, { ...tok, code: code4 });
   assert.equal(late.status, 403); assert.equal(late.payload.code, 'plan_expired');
+  assert.equal(partnerConnectUrl({ id: 'dprinting', name: 'Dprinting', secret: 'x', redirectUris: ['https://dprinting.onrender.com/auth/vendza/callback'] }), 'https://dprinting.onrender.com/auth/vendza/start');
+  assert.equal(partnerConnectUrl(undefined), null);
   console.log('Sellerex OAuth : OK');
 })().catch(e => { console.error(e); process.exit(1); });
