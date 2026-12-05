@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { Product, Review, UserProfile } from '../types';
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
+import { apiFetchAuthed } from '../lib/api';
 import { trackProductInterest } from '../lib/tracking';
 import { useVendorStats } from '../lib/vendorStats';
 
@@ -262,8 +263,42 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
     setNewNote(5);
   };
 
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState('');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportMsg, setReportMsg] = useState<string | null>(null);
+  const sendReport = async () => {
+    setReportMsg(null);
+    try {
+      const r = await apiFetchAuthed(`/api/products/${product.id}/report`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason: reportReason, details: reportDetails }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setReportMsg(j.error || 'Signalement impossible.'); return; }
+      setReportMsg('Merci, votre signalement a été envoyé.'); setReportReason(''); setReportDetails('');
+    } catch { setReportMsg('Signalement impossible.'); }
+  };
+
   return (
     <div className="space-y-6">
+      {reportOpen ? (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-4" role="dialog" aria-label="Signaler ce produit">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl space-y-3">
+            <h3 className="font-bold text-slate-900">Signaler ce produit</h3>
+            <select value={reportReason} onChange={e => setReportReason(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+              <option value="">Choisir un motif…</option>
+              <option value="contrefacon">Contrefaçon / droits d’auteur</option>
+              <option value="contenu_interdit">Contenu interdit ou choquant</option>
+              <option value="arnaque">Arnaque</option>
+              <option value="autre">Autre</option>
+            </select>
+            <textarea value={reportDetails} onChange={e => setReportDetails(e.target.value)} maxLength={500} rows={3} placeholder="Précisions (facultatif)" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            {reportMsg ? <p className="text-xs font-semibold text-slate-700">{reportMsg}</p> : null}
+            <div className="flex gap-2">
+              <button type="button" disabled={!reportReason} onClick={() => void sendReport()} className="flex-1 rounded-xl bg-red-600 px-3 py-2 text-sm font-bold text-white disabled:opacity-40">Envoyer</button>
+              <button type="button" onClick={() => { setReportOpen(false); setReportMsg(null); }} className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold">Fermer</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {/* Back to Home row */}
       <div className="flex items-center justify-between pb-2 border-b border-slate-100">
         <button
@@ -273,9 +308,12 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
           <ArrowLeft size={14} /> Retour au Marché
         </button>
 
-        <span className="text-[10px] text-slate-400 font-mono">
-          ID: {product.id}
-        </span>
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={() => setReportOpen(true)} className="text-[11px] font-semibold text-slate-400 hover:text-red-600 transition cursor-pointer">
+            Signaler
+          </button>
+          <span className="text-[10px] text-slate-400 font-mono">ID: {product.id}</span>
+        </div>
       </div>
 
       {/* Main product representation */}

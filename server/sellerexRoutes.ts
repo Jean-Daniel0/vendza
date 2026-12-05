@@ -62,14 +62,16 @@ export function registerSellerexRoutes(app: Express, { supabase, getAuthedUser, 
 
   // ---------- Fournisseurs POD ----------
   app.get(`${base}/providers`, async (req, res) => {
-    if (!(await needUser(req, res))) return;
+    const me = await needUser(req, res); if (!me) return;
     const { data, error } = await supabase
       .from('pod_providers').select('id, slug, name, description, auth_type, status')
       .neq('status', 'disabled').order('name');
     if (error) return res.status(500).json({ error: 'Impossible de charger les fournisseurs.' });
     const clients = loadOAuthClients();
     // Fournisseurs « partenaires » : la connexion se fait en passant par leur site (lien fourni par le serveur, jamais saisi par le navigateur).
-    const providers = (data || []).map(p => ({ ...p, connect_url: partnerConnectUrl(clients[p.slug]) }));
+    const { data: links } = await supabase.from('sellerex_partner_links').select('client_id').eq('vendor_id', me.id);
+    const linked = new Set((links || []).map((l: any) => l.client_id));
+    const providers = (data || []).map(p => ({ ...p, connect_url: partnerConnectUrl(clients[p.slug]), partner_connected: linked.has(p.slug) }));
     res.json({ providers });
   });
 

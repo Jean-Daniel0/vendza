@@ -120,6 +120,8 @@ export function registerSellerexOAuth(app: Express, deps: Deps) {
       expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString(),
     }]);
     if (error) { console.error('[Sellerex OAuth] code non enregistré :', error.message); return res.status(500).json({ error: 'Service momentanément indisponible.' }); }
+    // Le vendeur vient d'autoriser ce partenaire : on s'en souvient pour afficher « Connecté » sur Sellerex.
+    await supabase.from('sellerex_partner_links').upsert({ vendor_id: user.id, client_id: v.value.client.id, connected_at: new Date().toISOString() }, { onConflict: 'vendor_id,client_id' });
     res.json({ redirect: buildRedirect(v.value.redirectUri, { code, state: v.value.state }) });
   });
 
