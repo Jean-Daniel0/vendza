@@ -48,7 +48,7 @@ Vendeur avec **identité vérifiée** (`profiles.statut_verification = 'verifie'
 
 ### Les deux sens de connexion
 - **Depuis Dprinting** : bouton « Vendre sur Vendza » → Sellerex (connexion Vendza) → retour sur Dprinting avec un code à usage unique (60 s, PKCE S256, adresse de retour exacte). Code : `server/sellerexOAuth.ts`.
-- **Depuis Sellerex** : la carte Dprinting (page fournisseurs) a un bouton « Connecter avec Dprinting » (lien déduit de `DPRINTING_REDIRECT_URIS`) ; « ✓ Connecté » s'affiche ensuite (`sellerex_partner_links`).
+- **Depuis Sellerex** : la carte Dprinting (page fournisseurs) a un bouton « Connecter avec Dprinting » (lien déduit de `DPRINTING_REDIRECT_URIS`) ; « Connecté » s'affiche ensuite (`sellerex_partner_links`).
 
 ### Du design à la commande
 1. Le vendeur crée son design dans le studio Dprinting et fixe titre + prix. Prix minimum = coût Dprinting / (1 − commission maximale du forfait) : Pro local 15 %, Pro national 10 %. La commission Vendza est prélevée sur le **prix de vente total**.

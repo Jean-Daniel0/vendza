@@ -59,6 +59,7 @@ function fakeDb(profiles: Record<string, Row>, shops: Record<string, Row>) {
   const chain = (table: string) => {
     const f: Row = {}; let upd: Row | null = null; let ins: Row[] | null = null; let del = false;
     const q: any = {
+      upsert: async () => ({ error: null }),
       select: () => q, update: (v: Row) => { upd = v; return q; }, insert: (v: Row[]) => { ins = v; return Promise.resolve({ error: null }).then(r => { codes.push(...v); return r; }); },
       delete: () => { del = true; return q; },
       eq: (k: string, v: any) => { f[k] = v; return q; }, is: (k: string, v: any) => { f[`is:${k}`] = v; return q; },

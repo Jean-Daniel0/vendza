@@ -88,7 +88,7 @@ export default function PodSection() {
             ) : partner ? (
               <div className="mt-3">
                 <a href={partner} className="inline-block rounded-xl bg-teal-700 px-4 py-2 text-sm font-bold text-white">{p.partner_connected ? `Ouvrir ${p.name}` : `Connecter avec ${p.name}`}</a>
-                {p.partner_connected ? <p className="mt-2 text-xs font-bold text-emerald-700">✓ Connecté</p> : null}
+                {p.partner_connected ? <p className="mt-2 text-xs font-bold text-emerald-700">Connecté</p> : null}
                 <p className="mt-2 text-xs text-slate-500">Vous serez redirigé vers {p.name}, puis ramené ici pour autoriser la connexion. Identité vérifiée et forfait Pro local ou Pro national requis.</p>
               </div>
             ) : ready ? (
