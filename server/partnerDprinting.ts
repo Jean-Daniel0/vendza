@@ -17,7 +17,8 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
 type Preview = { view: string; url: string; sha256: string | null };
-type Body = { eventId: string; vendorId: string; listingId: string; title: string; priceHtg: number; costHtg: number; productType: string; previews: Preview[] };
+type Body = { eventId: string; vendorId: string; listingId: string; title: string; priceHtg: number; costHtg: number; productType: string; previews: Preview[]; description: string; deliveryTime: string; sizes: string[]; colors: string[] };
+const DELIVERY = ['3 à 5 jours', '5 à 7 jours', '7 à 10 jours', '10 à 14 jours'];
 
 function parseBody(b: any): Body | null {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,7 +35,12 @@ function parseBody(b: any): Body | null {
     previews.push({ view: p.view, url: p.url, sha256: typeof p.sha256 === 'string' && /^[0-9a-f]{64}$/.test(p.sha256) ? p.sha256 : null });
   }
   if (!previews.some(p => p.view === 'face')) return null;
-  return { eventId: b.eventId, vendorId: b.vendorId, listingId: b.listingId, title, priceHtg: price, costHtg: cost, productType: String(b.productType || '').slice(0, 40), previews };
+  previews.sort((a, b) => (a.view === 'face' ? 0 : 1) - (b.view === 'face' ? 0 : 1)); // la face est l'image principale
+  const sizes = Array.isArray(b.sizes) ? b.sizes.filter((x: any) => typeof x === 'string' && /^[A-Za-z0-9]{1,6}$/.test(x)).slice(0, 12) : [];
+  const colors = Array.isArray(b.colors) ? b.colors.filter((x: any) => typeof x === 'string' && /^#[0-9a-fA-F]{6}$/.test(x)).slice(0, 4) : [];
+  const description = String(b.description || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, 1000);
+  const deliveryTime = DELIVERY.includes(String(b.deliveryTime)) ? String(b.deliveryTime) : '5 à 10 jours';
+  return { eventId: b.eventId, vendorId: b.vendorId, listingId: b.listingId, title, priceHtg: price, costHtg: cost, productType: String(b.productType || '').slice(0, 40), previews, description, deliveryTime, sizes, colors };
 }
 
 type Deps = { supabase: any; clients?: ReturnType<typeof loadOAuthClients>; fetchFn?: typeof fetch };
@@ -90,9 +96,9 @@ export function registerPartnerDprinting(app: Express, { supabase, clients, fetc
 
     const { data: created, error } = await supabase.from('products').insert([{
       vendor_id: body.vendorId, name: body.title,
-      description: 'Produit personnalisé, fabriqué à la demande par Dprinting et livré en Haïti.',
+      description: body.description || 'Produit personnalisé, fabriqué à la demande par Dprinting et livré en Haïti.',
       price: body.priceHtg, stock: 9999, image_url: urls[0], gallery: urls.slice(1), category: 'Personnalisé',
-      delivery_time: '5 à 10 jours', status: 'published', is_active: true,
+      delivery_time: body.deliveryTime, tailles: body.sizes.join(','), ...(body.colors.length ? { colors: body.colors } : {}), status: 'published', is_active: true,
       pod_provider: 'dprinting', pod_listing_id: body.listingId, pod_cost: body.costHtg,
     }]).select('id').maybeSingle();
     if (error || !created) {

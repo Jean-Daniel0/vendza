@@ -30,7 +30,8 @@ const supabase: any = {
   }) },
 };
 let imageHash = crypto.createHash('sha256').update(PNG).digest('hex');
-const fetchFn = (async (url: string) => new Response(PNG, { headers: { 'content-type': 'image/png' } })) as any;
+const fetched: string[] = [];
+const fetchFn = (async (url: string) => { fetched.push(url); return new Response(PNG, { headers: { 'content-type': 'image/png' } }); }) as any;
 
 (async () => {
   assert.equal(priceFloor(1000, 'pro_local'), Math.ceil(1000 / 0.85));
@@ -40,7 +41,8 @@ const fetchFn = (async (url: string) => new Response(PNG, { headers: { 'content-
   const server = app.listen(0); await once(server, 'listening');
   const url = `http://127.0.0.1:${(server.address() as any).port}/api/partner/dprinting/products`;
   const msg = (over: any = {}) => ({ eventId: '33333333-3333-4333-8333-333333333333', vendorId: VENDOR, listingId: LISTING, title: 'Mug test', priceHtg: 2000, costHtg: 1000, productType: 'mug',
-    previews: [{ view: 'face', url: 'https://dprinting.example/api/files/preview/x?sig=1', sha256: imageHash }], ...over });
+    previews: [{ view: 'back', url: 'https://dprinting.example/api/files/preview/b?sig=1', sha256: imageHash }, { view: 'face', url: 'https://dprinting.example/api/files/preview/x?sig=1', sha256: imageHash }],
+    description: 'Belle description', deliveryTime: '3 à 5 jours', sizes: ['S', 'M', 'bad size!'], colors: ['#ffffff', 'rouge'], ...over });
   const send = async (body: any, secret = SECRET, ts = String(Date.now())) => {
     const raw = JSON.stringify(body);
     const sig = crypto.createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex');
@@ -61,7 +63,11 @@ const fetchFn = (async (url: string) => new Response(PNG, { headers: { 'content-
   assert.equal(products.length, 1);
   assert.equal(products[0].pod_provider, 'dprinting'); assert.equal(products[0].pod_cost, 1000);
   assert.match(products[0].image_url, /^https:\/\/cdn\.example\/pod\//);
-  assert.equal(uploads.length, 1);
+  assert.equal(uploads.length, 2);
+  assert.match(fetched[0], /preview\/x/, 'la face est copiée en premier : image principale');
+  assert.match(uploads[0], /-0\.png$/);
+  assert.equal(products[0].description, 'Belle description'); assert.equal(products[0].delivery_time, '3 à 5 jours');
+  assert.equal(products[0].tailles, 'S,M'); assert.deepEqual(products[0].colors, ['#ffffff']);
 
   const again = await send(msg());
   assert.equal(again.status, 200); assert.equal(again.json.duplicate, true); assert.equal(products.length, 1);
