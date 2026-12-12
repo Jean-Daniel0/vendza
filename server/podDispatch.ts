@@ -35,6 +35,7 @@ export async function dispatchPodOrders({ db, clients, fetchFn = fetch, limit = 
         eventId: crypto.randomUUID(), orderId: order.id, listingId: listingOf.get(order.product_id),
         quantity: Math.max(1, Math.min(100, Number(order.quantity) || 1)),
         sizeId: firstOf(order.items, ['sizeId', 'size', 'taille']),
+        colorHex: ((c: string | null) => (c && /^#[0-9a-fA-F]{6}$/.test(c) ? c : null))(firstOf(order.items, ['couleur', 'color', 'colorHex'])),
         customer: { name: order.client_name || 'Client Vendza', phone: order.client_tel || '', commune: order.delivery_commune || '', department: order.departement || '', address: order.delivery_address || '' },
         deliveryCode: code.body.code,
       });
