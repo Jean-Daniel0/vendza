@@ -21,6 +21,10 @@ interface CartViewProps {
   vendorShipping?: Record<string, ShippingConfig & { shop_name?: string }>;
 }
 
+/** Photo du produit dans la couleur choisie (produits Dprinting), sinon la photo principale. */
+const itemImage = (item: { product: { image_url: string; colorImages?: Record<string, string> }; selectedColor?: string }): string =>
+  (item.selectedColor && item.product.colorImages?.[item.selectedColor]) || item.product.image_url;
+
 export const CartView: React.FC<CartViewProps> = ({
   cart,
   user,
@@ -154,8 +158,8 @@ export const CartView: React.FC<CartViewProps> = ({
                   <div key={`${item.product.id}-${item.selectedColor}-${item.selectedSize}`} className="py-3 flex justify-between items-center gap-4">
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center shrink-0 overflow-hidden font-serif text-lg">
-                        {item.product.image_url && !item.product.image_url.startsWith('#') ? (
-                          <img src={item.product.image_url} alt={item.product.nom} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                        {itemImage(item) && !itemImage(item).startsWith('#') ? (
+                          <img src={itemImage(item)} alt={item.product.nom} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                         ) : <><EIcon name="ShoppingBag" /></>}
                       </div>
                       <div>
@@ -342,9 +346,9 @@ export const CartView: React.FC<CartViewProps> = ({
                   <div 
                     className="w-24 sm:w-28 flex-shrink-0 flex items-center justify-center select-none overflow-hidden bg-slate-50 relative"
                   >
-                    {item.product.image_url && !item.product.image_url.startsWith('#') ? (
+                    {itemImage(item) && !itemImage(item).startsWith('#') ? (
                       <img 
-                        src={item.product.image_url} 
+                        src={itemImage(item)} 
                         alt={item.product.nom} 
                         className="w-full h-full object-cover cursor-pointer"
                         onClick={() => viewProduct(item.product)}
