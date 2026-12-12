@@ -17,7 +17,7 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
 type Preview = { view: string; url: string; sha256: string | null };
-type Body = { eventId: string; vendorId: string; listingId: string; title: string; priceHtg: number; costHtg: number; productType: string; previews: Preview[]; description: string; deliveryTime: string; sizes: string[]; colors: string[] };
+type Body = { eventId: string; vendorId: string; listingId: string; title: string; priceHtg: number; costHtg: number; productType: string; previews: Preview[]; description: string; deliveryTime: string; sizes: string[]; colors: string[]; colorPreviews: (Preview & { hex: string })[] };
 const DELIVERY = ['3 à 5 jours', '5 à 7 jours', '7 à 10 jours', '10 à 14 jours'];
 
 function parseBody(b: any): Body | null {
@@ -38,9 +38,14 @@ function parseBody(b: any): Body | null {
   previews.sort((a, b) => (a.view === 'face' ? 0 : 1) - (b.view === 'face' ? 0 : 1)); // la face est l'image principale
   const sizes = Array.isArray(b.sizes) ? b.sizes.filter((x: any) => typeof x === 'string' && /^[A-Za-z0-9]{1,6}$/.test(x)).slice(0, 12) : [];
   const colors = Array.isArray(b.colors) ? b.colors.filter((x: any) => typeof x === 'string' && /^#[0-9a-fA-F]{6}$/.test(x)).slice(0, 4) : [];
+  const colorPreviews: (Preview & { hex: string })[] = [];
+  for (const p of Array.isArray(b.colorPreviews) ? b.colorPreviews.slice(0, 4) : []) {
+    if (typeof p?.url !== 'string' || typeof p?.hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(p.hex)) return null;
+    colorPreviews.push({ view: 'face', hex: p.hex, url: p.url, sha256: typeof p.sha256 === 'string' && /^[0-9a-f]{64}$/.test(p.sha256) ? p.sha256 : null });
+  }
   const description = String(b.description || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, 1000);
   const deliveryTime = DELIVERY.includes(String(b.deliveryTime)) ? String(b.deliveryTime) : '5 à 10 jours';
-  return { eventId: b.eventId, vendorId: b.vendorId, listingId: b.listingId, title, priceHtg: price, costHtg: cost, productType: String(b.productType || '').slice(0, 40), previews, description, deliveryTime, sizes, colors };
+  return { eventId: b.eventId, vendorId: b.vendorId, listingId: b.listingId, title, priceHtg: price, costHtg: cost, productType: String(b.productType || '').slice(0, 40), previews, description, deliveryTime, sizes, colors, colorPreviews };
 }
 
 type Deps = { supabase: any; clients?: ReturnType<typeof loadOAuthClients>; fetchFn?: typeof fetch };
@@ -77,7 +82,7 @@ export function registerPartnerDprinting(app: Express, { supabase, clients, fetc
 
     // Les images ne peuvent venir que du site du partenaire (même origine que son adresse de retour), en https.
     const allowedOrigins = new Set(client.redirectUris.map(u => { try { return new URL(u).origin; } catch { return ''; } }));
-    for (const p of body.previews) {
+    for (const p of [...body.previews, ...body.colorPreviews]) {
       let o = ''; try { const u = new URL(p.url); o = u.origin; if (u.protocol !== 'https:' && !/^http:\/\/localhost/.test(p.url)) o = ''; } catch { /* invalide */ }
       if (!o || !allowedOrigins.has(o)) return res.status(400).json({ error: 'Adresse d’image refusée.' });
     }
@@ -92,8 +97,9 @@ export function registerPartnerDprinting(app: Express, { supabase, clients, fetc
 
     // Copie des aperçus dans notre propre stockage : après ça Vendza ne dépend plus du site du partenaire.
     const urls: string[] = [];
+    const colorImages: Record<string, string> = {};
     try {
-      for (const [i, p] of body.previews.entries()) {
+      for (const [i, p] of [...body.previews, ...body.colorPreviews].entries()) {
         const r = await fetchFn(p.url, { signal: AbortSignal.timeout(15_000) });
         if (!r.ok) throw new Error('image');
         const type = String(r.headers.get('content-type') || '').split(';')[0].trim();
@@ -105,20 +111,25 @@ export function registerPartnerDprinting(app: Express, { supabase, clients, fetc
         const path = `pod/${body.vendorId}/${body.listingId}-${i}.${ext}`;
         const up = await supabase.storage.from('images').upload(path, buf, { contentType: type, upsert: true });
         if (up.error) throw new Error('stockage');
-        urls.push(supabase.storage.from('images').getPublicUrl(path).data.publicUrl);
+        const publicUrl = supabase.storage.from('images').getPublicUrl(path).data.publicUrl;
+        if (i < body.previews.length) urls.push(publicUrl); else colorImages[(p as any).hex] = publicUrl;
       }
     } catch (e: any) {
       console.error('[Dprinting partenaire] copie des images impossible :', e?.message);
       return res.status(502).json({ error: 'Images indisponibles. Réessayez.' });
     }
 
-    const { data: created, error } = await supabase.from('products').insert([{
+    const row: any = {
       vendor_id: body.vendorId, name: body.title,
       description: body.description || 'Produit personnalisé, fabriqué à la demande par Dprinting et livré en Haïti.',
       price: body.priceHtg, stock: 9999, image_url: urls[0], gallery: urls.slice(1), category: 'Personnalisé',
       delivery_time: body.deliveryTime, tailles: body.sizes.join(','), ...(body.colors.length ? { colors: body.colors } : {}), status: 'published', is_active: true,
       pod_provider: 'dprinting', pod_listing_id: body.listingId, pod_cost: body.costHtg,
-    }]).select('id').maybeSingle();
+    };
+    const insertRow = (r: any) => supabase.from('products').insert([r]).select('id').maybeSingle();
+    // Photos par couleur : si la colonne n'existe pas encore, on publie sans (le produit reste vendable avec sa photo principale).
+    let { data: created, error } = await insertRow(Object.keys(colorImages).length ? { ...row, color_images: colorImages } : row);
+    if (error && /color_images/.test(String(error.message))) ({ data: created, error } = await insertRow(row));
     if (error || !created) {
       console.error('[Dprinting partenaire] produit non créé :', error?.message);
       return res.status(500).json({ error: 'Création impossible.' });

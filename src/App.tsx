@@ -1167,6 +1167,7 @@ export default function App() {
             rating: p.rating ? Number(p.rating) : 0, // la note affichée vient uniquement des vrais avis
             tags: helperParseArray(p.tags || p.keywords),
             couleurs: helperParseArray(p.couleurs || p.colors || ['#000000']),
+            colorImages: p.color_images && typeof p.color_images === 'object' && !Array.isArray(p.color_images) ? p.color_images : undefined,
             tailles: helperParseArray(p.tailles || p.sizes || []),
             capacites: helperParseArray(p.capacites || p.capacities || []),
             gallery: galleryUrls,

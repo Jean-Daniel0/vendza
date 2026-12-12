@@ -16,6 +16,8 @@ export interface Product {
   rating: number;
   tags: string[];
   couleurs: string[];
+  /** Photo du produit dans chaque couleur (clé : code couleur) : produits Dprinting. */
+  colorImages?: Record<string, string>;
   tailles?: string[];
   capacites?: string[];
   gallery?: string[];

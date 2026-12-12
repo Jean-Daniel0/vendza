@@ -324,7 +324,8 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
             const galleryImageUrls = product.gallery && product.gallery.length > 0 
               ? product.gallery 
               : [product.image_url].filter(Boolean);
-            const currentImageSrc = galleryImageUrls[activeImgIndex] || product.image_url || '';
+            const colorImage = product.colorImages?.[selectedColor];
+            const currentImageSrc = (activeImgIndex === 0 && colorImage) || galleryImageUrls[activeImgIndex] || product.image_url || '';
             const isColorPlaceholder = currentImageSrc && currentImageSrc.startsWith('#') && currentImageSrc.length <= 7;
 
             return (
@@ -415,7 +416,7 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
                 {product.couleurs.map(clr => (
                   <div
                     key={clr}
-                    onClick={() => setSelectedColor(clr)}
+                    onClick={() => { setSelectedColor(clr); setActiveImgIndex(0); }}
                     className={`w-9 h-9 rounded-lg border-2 cursor-pointer transition flex items-center justify-center ${
                       selectedColor === clr ? 'border-blue-600 shadow-xs' : 'border-slate-300'
                     }`}
