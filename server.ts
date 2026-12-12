@@ -17,7 +17,7 @@ import { resolveShippingFee, firstOrderShippingSubsidy } from './src/lib/shippin
 import { registerSeoRoutes, runIndexNow } from './server/seoRoutes';
 import { registerSellerexRoutes, sellerexHostMiddleware } from './server/sellerexRoutes';
 import { registerSellerexOAuth } from './server/sellerexOAuth';
-import { registerPartnerDprinting } from './server/partnerDprinting';
+import { registerPartnerStatus, registerPartnerDprinting } from './server/partnerDprinting';
 import { dispatchPodOrders } from './server/podDispatch';
 import { registerProductReports } from './server/productReports';
 import { registerAdminPaymentsRoutes } from './server/adminPayments';
@@ -2836,7 +2836,7 @@ app.use((req, res, next) => {
 app.use(['/api/admin', '/api/sellerex/admin'], auditMiddleware(async (row) => { if (supabase) await supabase.from('admin_audit_log').insert([row]); }));
 if (supabase) registerSellerexRoutes(app, { supabase, getAuthedUser, adminGuard });
 if (supabase) registerSellerexOAuth(app, { supabase, getAuthedUser });
-if (supabase) registerPartnerDprinting(app, { supabase });
+if (supabase) { registerPartnerDprinting(app, { supabase }); registerPartnerStatus(app, { supabase }); }
 if (supabase) registerProductReports(app, { supabase, getAuthedUser });
 // Transmission des commandes payées à Dprinting (inactive tant que DPRINTING_OAUTH_SECRET n'est pas défini)
 if (supabase) setInterval(() => { dispatchPodOrders({ db: supabase }).catch(e => console.error('[Dprinting commandes]', e?.message)); }, 60_000);

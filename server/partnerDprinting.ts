@@ -45,6 +45,24 @@ function parseBody(b: any): Body | null {
 
 type Deps = { supabase: any; clients?: ReturnType<typeof loadOAuthClients>; fetchFn?: typeof fetch };
 
+/** POST /api/partner/dprinting/status : Dprinting demande lesquels de ses produits existent encore (le vendeur a pu en supprimer). Message signé. */
+export function registerPartnerStatus(app: Express, { supabase, clients }: Deps) {
+  app.post('/api/partner/dprinting/status', async (req: Request, res: Response) => {
+    res.set('Cache-Control', 'no-store');
+    const client = (clients ?? loadOAuthClients())['dprinting'];
+    if (!client) return res.status(404).json({ error: 'Non disponible.' });
+    if (!verifySignature(client.secret, String(req.header('x-dprinting-timestamp') || ''), JSON.stringify(req.body ?? {}), String(req.header('x-dprinting-signature') || ''))) {
+      return res.status(401).json({ error: 'Signature invalide.' });
+    }
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const ids: unknown = req.body?.listingIds;
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > 100 || !ids.every(i => typeof i === 'string' && uuid.test(i))) return res.status(400).json({ error: 'Message invalide.' });
+    const { data, error } = await supabase.from('products').select('pod_listing_id').eq('pod_provider', 'dprinting').in('pod_listing_id', ids);
+    if (error) return res.status(500).json({ error: 'Lecture impossible.' });
+    res.json({ existing: (data || []).map((r: any) => r.pod_listing_id) });
+  });
+}
+
 /** POST /api/partner/dprinting/products : Dprinting publie un produit chez un vendeur éligible. Message signé, rejouable sans doublon. */
 export function registerPartnerDprinting(app: Express, { supabase, clients, fetchFn = fetch }: Deps) {
   app.post('/api/partner/dprinting/products', async (req: Request, res: Response) => {
