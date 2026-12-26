@@ -451,7 +451,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
       // La confirmation par e-mail est exigée : pas de session tout de suite, donc pas de connexion ni de profil maintenant.
       // Le profil est créé à la première connexion (avec les informations saisies ici) et mène alors au profil à compléter.
-      if (authData && authData.user && !authData.session) {
+      // La bibliothèque Supabase ne renvoie plus l'utilisateur dans ce cas : l'absence de session suffit (sans erreur, donc le compte est créé).
+      if (authData && !authData.session) {
         handleTabChange('login');
         setLoginEmail(email);
         setLoginPassword(password);
