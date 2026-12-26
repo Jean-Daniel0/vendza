@@ -423,6 +423,14 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
     setIsLoading(true);
     try {
+      // Adresse déjà utilisée par un compte confirmé : on le dit clairement. Si la vérification échoue, l'inscription continue.
+      try {
+        const chk = await fetch('/api/auth/email-status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) });
+        if (chk.ok && (await chk.json())?.status === 'confirmed') {
+          showNotice("[[XCircle]] Cet e-mail a déjà un compte. Connectez-vous, ou utilisez « Mot de passe oublié » si besoin.", 'error');
+          return;
+        }
+      } catch { /* vérification indisponible : on poursuit */ }
       // Step 2.2 — Créer le compte auth Supabase
       const { data: authData, error: authError } = await supabase.auth.signUp({
         email,
